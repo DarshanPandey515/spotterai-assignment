@@ -1,0 +1,9 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ORS_API_KEY = os.getenv("ORS_API_KEY", "")
+OWM_API_KEY = os.getenv("OWM_API_KEY", "")
+ORS_BASE_URL = os.getenv("ORS_BASE_URL", "https://api.openrouteservice.org")
+OWM_BASE_URL = os.getenv("OWM_BASE_URL", "https://api.openweathermap.org")
