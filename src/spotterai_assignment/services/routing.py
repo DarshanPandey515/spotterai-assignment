@@ -1,38 +1,204 @@
+import math
+import warnings
+
 import httpx
 
-from spotterai_assignment.config import MAPBOX_ACCESS_TOKEN, MAPBOX_BASE_URL
+from spotterai_assignment import config
+from spotterai_assignment.core.geometry import (
+    EARTH_RADIUS_M,
+    checkpoints_at_intervals,
+    cumulative_distances,
+    haversine_m,
+)
 from spotterai_assignment.core.models import GeoPoint, Route
 
 
-def get_routes(origin: GeoPoint, destination: GeoPoint, count: int = 3) -> list[Route]:
-    coordinates = f"{origin.lon},{origin.lat};{destination.lon},{destination.lat}"
-    
+def _request_routes(points: list[GeoPoint]) -> list[Route]:
+    coordinates = ";".join(f"{point.lon},{point.lat}" for point in points)
     response = httpx.get(
-        f"{MAPBOX_BASE_URL}/directions/v5/mapbox/driving/{coordinates}",
+        f"{config.MAPBOX_BASE_URL}/directions/v5/mapbox/driving/{coordinates}",
         params={
             "alternatives": "true",
             "geometries": "geojson",
             "overview": "full",
-            "access_token": MAPBOX_ACCESS_TOKEN,
+            "access_token": config.MAPBOX_ACCESS_TOKEN,
         },
         timeout=60,
     )
-    
     response.raise_for_status()
-    
     routes = []
-    
     for item in response.json().get("routes", []):
-        geometry = [
-            GeoPoint(lat=lat, lon=lon)
-            for lon, lat in item["geometry"]["coordinates"]
-        ]
-        routes.append(
-            Route(
-                geometry=geometry,
-                distance_m=item["distance"],
-                duration_s=item["duration"],
+        try:
+            route = Route(
+                geometry=[
+                    GeoPoint(lat=lat, lon=lon)
+                    for lon, lat in item["geometry"]["coordinates"]
+                ],
+                distance_m=float(item["distance"]),
+                duration_s=float(item["duration"]),
             )
+            if _valid_route(route):
+                routes.append(route)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return routes
+
+
+def _valid_route(route: Route) -> bool:
+    return (
+        len(route.geometry) >= 2
+        and math.isfinite(route.distance_m)
+        and math.isfinite(route.duration_s)
+        and route.distance_m > 0
+        and route.duration_s > 0
+        and all(_valid_point(point) for point in route.geometry)
+        and cumulative_distances(route.geometry)[-1] > 0
+    )
+
+
+def _valid_point(point: GeoPoint) -> bool:
+    return (
+        math.isfinite(point.lat)
+        and math.isfinite(point.lon)
+        and -90 <= point.lat <= 90
+        and -180 <= point.lon <= 180
+    )
+
+
+def _samples(route: Route) -> list[GeoPoint]:
+    cumulative = cumulative_distances(route.geometry)
+    interval = cumulative[-1] / (config.ROUTE_SAMPLE_COUNT - 1)
+    return [
+        point
+        for point, _ in checkpoints_at_intervals(route.geometry, cumulative, interval)
+    ]
+
+
+def _segment_distance(point: GeoPoint, start: GeoPoint, end: GeoPoint) -> float:
+    def project(other: GeoPoint) -> tuple[float, float]:
+        longitude = (other.lon - point.lon + 180) % 360 - 180
+        return (
+            math.radians(longitude)
+            * EARTH_RADIUS_M
+            * math.cos(math.radians(point.lat)),
+            math.radians(other.lat - point.lat) * EARTH_RADIUS_M,
         )
-    
-    return routes[:count]
+
+    x1, y1 = project(start)
+    x2, y2 = project(end)
+    dx, dy = x2 - x1, y2 - y1
+    squared = dx * dx + dy * dy
+    fraction = max(0, min(1, -(x1 * dx + y1 * dy) / squared)) if squared else 0
+    return math.hypot(x1 + fraction * dx, y1 + fraction * dy)
+
+
+def _overlap(first: Route, second: Route) -> float:
+    samples = _samples(first)
+    tolerance = min(
+        config.ROUTE_PROXIMITY_M, first.distance_m * config.ROUTE_OFFSET_RATIO / 2
+    )
+    weights = [
+        0.5 if index in (0, len(samples) - 1) else 1 for index in range(len(samples))
+    ]
+    shared = sum(
+        weight
+        for point, weight in zip(samples, weights)
+        if min(
+            _segment_distance(point, start, end)
+            for start, end in zip(second.geometry, second.geometry[1:])
+        )
+        <= tolerance
+    )
+    return shared / sum(weights)
+
+
+def _distinct(candidate: Route, accepted: list[Route]) -> bool:
+    return all(
+        min(_overlap(candidate, existing), _overlap(existing, candidate))
+        < config.ROUTE_OVERLAP_THRESHOLD
+        for existing in accepted
+    )
+
+
+def _offset(point: GeoPoint, bearing: float, distance: float) -> GeoPoint:
+    angular = distance / EARTH_RADIUS_M
+    latitude = math.radians(point.lat)
+    longitude = math.radians(point.lon)
+    result_lat = math.asin(
+        math.sin(latitude) * math.cos(angular)
+        + math.cos(latitude) * math.sin(angular) * math.cos(bearing)
+    )
+    result_lon = longitude + math.atan2(
+        math.sin(bearing) * math.sin(angular) * math.cos(latitude),
+        math.cos(angular) - math.sin(latitude) * math.sin(result_lat),
+    )
+    return GeoPoint(
+        math.degrees(result_lat), (math.degrees(result_lon) + 180) % 360 - 180
+    )
+
+
+def _waypoints(route: Route):
+    samples = _samples(route)
+    middle = len(samples) // 2
+    previous, following = samples[middle - 1], samples[middle + 1]
+    latitude1, latitude2 = math.radians(previous.lat), math.radians(following.lat)
+    longitude = math.radians(following.lon - previous.lon)
+    bearing = math.atan2(
+        math.sin(longitude) * math.cos(latitude2),
+        math.cos(latitude1) * math.sin(latitude2)
+        - math.sin(latitude1) * math.cos(latitude2) * math.cos(longitude),
+    )
+    for index in range(config.ROUTE_PROBE_BUDGET):
+        distance = min(
+            route.distance_m * config.ROUTE_OFFSET_RATIO * (index // 2 + 1),
+            config.ROUTE_MAX_OFFSET_M,
+        )
+        direction = bearing + (math.pi / 2 if index % 2 == 0 else -math.pi / 2)
+        yield _offset(samples[middle], direction, distance)
+
+
+def _has_backtracking(route: Route) -> bool:
+    samples = _samples(route)
+    return any(
+        haversine_m(samples[index - 1], samples[index + 1])
+        < min(
+            haversine_m(samples[index - 1], samples[index]),
+            haversine_m(samples[index], samples[index + 1]),
+        )
+        for index in range(1, len(samples) - 1)
+    )
+
+
+def get_routes(origin: GeoPoint, destination: GeoPoint, count: int = 3) -> list[Route]:
+    if not _valid_point(origin) or not _valid_point(destination) or count < 1:
+        raise ValueError("Invalid routing coordinates or route count")
+    initial = _request_routes([origin, destination])
+    accepted = []
+    for route in initial:
+        if _distinct(route, accepted):
+            accepted.append(route)
+        if len(accepted) >= count:
+            return accepted[:count]
+    if not accepted:
+        return []
+    primary = accepted[0]
+    try:
+        for waypoint in _waypoints(primary):
+            candidates = _request_routes([origin, waypoint, destination])
+            for candidate in candidates:
+                if candidate.distance_m > primary.distance_m * (
+                    1 + config.ROUTE_MAX_DETOUR
+                ):
+                    continue
+                if _has_backtracking(candidate) or not _distinct(candidate, accepted):
+                    continue
+                accepted.append(candidate)
+                if len(accepted) >= count:
+                    return accepted
+    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        warnings.warn(
+            "Additional route search failed; using accepted routes",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return accepted

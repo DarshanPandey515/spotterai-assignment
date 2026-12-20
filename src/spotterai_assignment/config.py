@@ -40,5 +40,5 @@ ROUTE_SAMPLE_COUNT = integer_setting("ROUTE_SAMPLE_COUNT", 100)
 ROUTE_OFFSET_RATIO = positive_setting("ROUTE_OFFSET_RATIO", 0.02)
 ROUTE_MAX_OFFSET_M = positive_setting("ROUTE_MAX_OFFSET_M", 50000)
 
-if ROUTE_OVERLAP_THRESHOLD > 1 or ROUTE_SAMPLE_COUNT < 2:
-    raise ValueError("Route overlap must be at most 1 and sample count at least 2")
+if ROUTE_OVERLAP_THRESHOLD > 1 or ROUTE_SAMPLE_COUNT < 3:
+    raise ValueError("Route overlap must be at most 1 and sample count at least 3")
