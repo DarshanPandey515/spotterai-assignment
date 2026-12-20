@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-spotterai-assignment = "spotterai_assignment:main"
+spotterai-assignment = "spotterai_assignment.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
