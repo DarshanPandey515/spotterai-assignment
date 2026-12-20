@@ -86,15 +86,22 @@ def run(
     interval_miles: float = 25.0,
 ) -> list[RouteAssessment]:
     
+    if departure.tzinfo is None:
+        departure = departure.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    if departure < now:
+        raise ValueError(
+            f"Departure {departure.isoformat()} is in the past "
+            f"(now={now.isoformat()}). Use a future time, e.g. "
+            f"{(now + timedelta(hours=1)).isoformat()}"
+        )
+
     origin = geocoding.geocode(origin_query)
     destination = geocoding.geocode(destination_query)
     routes = routing.get_routes(origin, destination, count=3)
     
     if not routes:
         raise ValueError("No routes returned by routing service")
-    
-    if departure.tzinfo is None:
-        departure = departure.replace(tzinfo=timezone.utc)
     
     assessments = []
     
