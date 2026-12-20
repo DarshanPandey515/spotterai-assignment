@@ -24,7 +24,6 @@ def _checkpoint(distance_m: float, risk: RiskLevel) -> Checkpoint:
         rain_in_hr=0.0,
         snow_in_hr=0.0,
         risk=risk,
-        segment_m=0.0,
     )
 
 
@@ -45,9 +44,27 @@ class AssessRouteTests(unittest.TestCase):
 
 
 class RecommendOrderTests(unittest.TestCase):
+    def test_unknown_origin_prevents_recommendation(self):
+        route = _route(1000, 3600)
+        assessment = assess_route(route, [_checkpoint(0, None), _checkpoint(1000, RiskLevel.LOW)])
+        self.assertEqual(assessment.uncovered_miles, 0)
+        self.assertFalse(recommend([assessment])[0].is_recommended)
+
+    def test_all_unknown_has_no_average(self):
+        assessment = assess_route(_route(1000, 3600), [_checkpoint(1000, None)])
+        self.assertIsNone(assessment.avg_risk)
+        self.assertGreater(assessment.uncovered_miles, 0)
+
+    def test_flags_reset(self):
+        assessment = assess_route(_route(1000, 3600), [_checkpoint(1000, RiskLevel.LOW)])
+        recommend([assessment])
+        assessment.checkpoints[0].risk = None
+        recommend([assessment])
+        self.assertFalse(assessment.is_recommended)
+
     def test_shortest_duration_wins_when_risk_ties(self):
-        slow = RouteAssessment(_route(2000, 7200), [], 0.0, 0.0, 1.0, 2.0)
-        fast = RouteAssessment(_route(1000, 3600), [], 0.0, 0.0, 1.0, 1.0)
+        slow = RouteAssessment(_route(2000, 7200), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 2.0)
+        fast = RouteAssessment(_route(1000, 3600), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 1.0)
 
         ordered = recommend([slow, fast])
 
@@ -56,8 +73,8 @@ class RecommendOrderTests(unittest.TestCase):
         self.assertFalse(slow.is_recommended)
 
     def test_severe_miles_outrank_duration(self):
-        fast_but_severe = RouteAssessment(_route(1000, 1800), [], 10.0, 0.0, 2.0, 0.5)
-        slow_but_clear = RouteAssessment(_route(2000, 7200), [], 0.0, 0.0, 1.0, 2.0)
+        fast_but_severe = RouteAssessment(_route(1000, 1800), [_checkpoint(1000, RiskLevel.SEVERE)], 10.0, 0.0, 2.0, 0.5)
+        slow_but_clear = RouteAssessment(_route(2000, 7200), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 2.0)
 
         ordered = recommend([fast_but_severe, slow_but_clear])
 

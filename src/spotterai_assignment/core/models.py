@@ -51,8 +51,7 @@ class Checkpoint:
     wind_mph: Optional[float]
     rain_in_hr: Optional[float]
     snow_in_hr: Optional[float]
-    risk: RiskLevel
-    segment_m: float
+    risk: Optional[RiskLevel]
 
 
 @dataclass
@@ -61,6 +60,14 @@ class RouteAssessment:
     checkpoints: list[Checkpoint]
     severe_miles: float
     high_miles: float
-    avg_risk: float
+    avg_risk: Optional[float]
     total_duration_hours: float
     is_recommended: bool = False
+    covered_miles: float = 0.0
+    uncovered_miles: float = 0.0
+
+    @property
+    def is_eligible(self) -> bool:
+        return bool(self.checkpoints) and all(
+            checkpoint.risk is not None for checkpoint in self.checkpoints
+        )

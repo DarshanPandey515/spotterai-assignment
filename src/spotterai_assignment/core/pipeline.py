@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timedelta, timezone
 
 from spotterai_assignment.core.geometry import (
@@ -6,7 +7,6 @@ from spotterai_assignment.core.geometry import (
 )
 from spotterai_assignment.core.models import (
     Checkpoint,
-    RiskLevel,
     Route,
     RouteAssessment,
 )
@@ -49,8 +49,7 @@ def _build_checkpoints(
                     wind_mph=None,
                     rain_in_hr=None,
                     snow_in_hr=None,
-                    risk=RiskLevel.NO_TRAVEL,
-                    segment_m=0.0,
+                    risk=None,
                 )
             )
             continue
@@ -71,7 +70,6 @@ def _build_checkpoints(
                 rain_in_hr=observed.rain_in_hr,
                 snow_in_hr=observed.snow_in_hr,
                 risk=risk_level,
-                segment_m=0.0,
             )
         )
     
@@ -86,6 +84,13 @@ def run(
     interval_miles: float = 25.0,
 ) -> list[RouteAssessment]:
     
+    if not math.isfinite(interval_miles) or interval_miles <= 0:
+        raise ValueError("Sampling interval must be finite and positive")
+    if not math.isfinite(load_lb) or load_lb < 0:
+        raise ValueError("Load weight must be finite and nonnegative")
+    if not origin_query.strip() or not destination_query.strip():
+        raise ValueError("Origin and destination are required")
+
     if departure.tzinfo is None:
         departure = departure.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
