@@ -12,7 +12,9 @@ from spotterai_assignment.services.recommendation import assess_route, recommend
 
 
 def _route(distance_m: float, duration_s: float) -> Route:
-    return Route(geometry=[GeoPoint(0.0, 0.0)], distance_m=distance_m, duration_s=duration_s)
+    return Route(
+        geometry=[GeoPoint(0.0, 0.0)], distance_m=distance_m, duration_s=duration_s
+    )
 
 
 def _checkpoint(distance_m: float, risk: RiskLevel) -> Checkpoint:
@@ -46,7 +48,9 @@ class AssessRouteTests(unittest.TestCase):
 class RecommendOrderTests(unittest.TestCase):
     def test_unknown_origin_prevents_recommendation(self):
         route = _route(1000, 3600)
-        assessment = assess_route(route, [_checkpoint(0, None), _checkpoint(1000, RiskLevel.LOW)])
+        assessment = assess_route(
+            route, [_checkpoint(0, None), _checkpoint(1000, RiskLevel.LOW)]
+        )
         self.assertEqual(assessment.uncovered_miles, 0)
         self.assertFalse(recommend([assessment])[0].is_recommended)
 
@@ -56,15 +60,21 @@ class RecommendOrderTests(unittest.TestCase):
         self.assertGreater(assessment.uncovered_miles, 0)
 
     def test_flags_reset(self):
-        assessment = assess_route(_route(1000, 3600), [_checkpoint(1000, RiskLevel.LOW)])
+        assessment = assess_route(
+            _route(1000, 3600), [_checkpoint(1000, RiskLevel.LOW)]
+        )
         recommend([assessment])
         assessment.checkpoints[0].risk = None
         recommend([assessment])
         self.assertFalse(assessment.is_recommended)
 
     def test_shortest_duration_wins_when_risk_ties(self):
-        slow = RouteAssessment(_route(2000, 7200), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 2.0)
-        fast = RouteAssessment(_route(1000, 3600), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 1.0)
+        slow = RouteAssessment(
+            _route(2000, 7200), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 2.0
+        )
+        fast = RouteAssessment(
+            _route(1000, 3600), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 1.0
+        )
 
         ordered = recommend([slow, fast])
 
@@ -73,8 +83,17 @@ class RecommendOrderTests(unittest.TestCase):
         self.assertFalse(slow.is_recommended)
 
     def test_severe_miles_outrank_duration(self):
-        fast_but_severe = RouteAssessment(_route(1000, 1800), [_checkpoint(1000, RiskLevel.SEVERE)], 10.0, 0.0, 2.0, 0.5)
-        slow_but_clear = RouteAssessment(_route(2000, 7200), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 2.0)
+        fast_but_severe = RouteAssessment(
+            _route(1000, 1800),
+            [_checkpoint(1000, RiskLevel.SEVERE)],
+            10.0,
+            0.0,
+            2.0,
+            0.5,
+        )
+        slow_but_clear = RouteAssessment(
+            _route(2000, 7200), [_checkpoint(1000, RiskLevel.LOW)], 0.0, 0.0, 1.0, 2.0
+        )
 
         ordered = recommend([fast_but_severe, slow_but_clear])
 

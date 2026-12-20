@@ -41,7 +41,9 @@ class LoadOverrideTests(unittest.TestCase):
         self.assertIs(apply_load_rules(RiskLevel.LOW, 55.0, 0.0), RiskLevel.NO_TRAVEL)
 
     def test_heavy_load_with_severe_wind_is_no_travel(self):
-        self.assertIs(apply_load_rules(RiskLevel.HIGH, 45.0, 31000), RiskLevel.NO_TRAVEL)
+        self.assertIs(
+            apply_load_rules(RiskLevel.HIGH, 45.0, 31000), RiskLevel.NO_TRAVEL
+        )
 
     def test_heavy_load_upgrades_high_wind_to_severe(self):
         self.assertIs(apply_load_rules(RiskLevel.HIGH, 35.0, 41000), RiskLevel.SEVERE)
@@ -51,7 +53,9 @@ class LoadOverrideTests(unittest.TestCase):
         self.assertIs(assess_checkpoint(40, 0, 4, 45000), RiskLevel.NO_TRAVEL)
 
     def test_light_load_keeps_base_risk(self):
-        self.assertIs(apply_load_rules(RiskLevel.MODERATE, 30.0, 10000), RiskLevel.MODERATE)
+        self.assertIs(
+            apply_load_rules(RiskLevel.MODERATE, 30.0, 10000), RiskLevel.MODERATE
+        )
 
 
 if __name__ == "__main__":

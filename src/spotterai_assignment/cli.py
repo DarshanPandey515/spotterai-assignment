@@ -7,9 +7,11 @@ from spotterai_assignment.core import pipeline
 
 app = typer.Typer()
 
+
 @app.callback()
 def main():
     pass
+
 
 @app.command()
 def route(
@@ -31,10 +33,16 @@ def route(
         raise typer.Exit(code=1)
 
     typer.echo("Route Comparison")
-    typer.echo("Route  Distance(mi)  Duration(h)  Severe(mi)  High(mi)  AvgRisk  Uncovered(mi)  Recommended")
+    typer.echo(
+        "Route  Distance(mi)  Duration(h)  Severe(mi)  High(mi)  AvgRisk  Uncovered(mi)  Recommended"
+    )
 
     for index, assessment in enumerate(assessments, start=1):
-        average = f"{assessment.avg_risk:.2f}" if assessment.avg_risk is not None else "unavailable"
+        average = (
+            f"{assessment.avg_risk:.2f}"
+            if assessment.avg_risk is not None
+            else "unavailable"
+        )
         typer.echo(
             f"{index:<6} {assessment.route.distance_m / 1609.344:<12.1f} "
             f"{assessment.total_duration_hours:<11.2f} "
@@ -45,7 +53,9 @@ def route(
         )
 
     if len(assessments) < 3:
-        typer.echo(f"{len(assessments)} distinct routes found; no additional suitable route found")
+        typer.echo(
+            f"{len(assessments)} distinct routes found; no additional suitable route found"
+        )
 
     best = next((item for item in assessments if item.is_recommended), None)
     if best is None:
@@ -60,15 +70,27 @@ def route(
         )
 
         for checkpoint in (best or assessments[0]).checkpoints:
-            wind = f"{checkpoint.wind_mph:.1f}" if checkpoint.wind_mph is not None else "unknown"
-            rain = f"{checkpoint.rain_in_hr:.3f}" if checkpoint.rain_in_hr is not None else "unknown"
-            snow = f"{checkpoint.snow_in_hr:.3f}" if checkpoint.snow_in_hr is not None else "unknown"
+            wind = (
+                f"{checkpoint.wind_mph:.1f}"
+                if checkpoint.wind_mph is not None
+                else "unknown"
+            )
+            rain = (
+                f"{checkpoint.rain_in_hr:.3f}"
+                if checkpoint.rain_in_hr is not None
+                else "unknown"
+            )
+            snow = (
+                f"{checkpoint.snow_in_hr:.3f}"
+                if checkpoint.snow_in_hr is not None
+                else "unknown"
+            )
 
             typer.echo(
                 f"{checkpoint.eta.strftime('%Y-%m-%d %H:%M'):<20} "
                 f"{checkpoint.point.lat:<9.4f} "
                 f"{checkpoint.point.lon:<9.4f} "
-                f"{wind:<10} {rain:<11} {snow:<11} {checkpoint.risk.value if checkpoint.risk is not None else "Weather unavailable"}"
+                f"{wind:<10} {rain:<11} {snow:<11} {checkpoint.risk.value if checkpoint.risk is not None else 'Weather unavailable'}"
             )
 
 
