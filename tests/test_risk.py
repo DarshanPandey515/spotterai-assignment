@@ -46,6 +46,10 @@ class LoadOverrideTests(unittest.TestCase):
     def test_heavy_load_upgrades_high_wind_to_severe(self):
         self.assertIs(apply_load_rules(RiskLevel.HIGH, 35.0, 41000), RiskLevel.SEVERE)
 
+    def test_load_never_downgrades_no_travel(self):
+        self.assertIs(assess_checkpoint(40, 1.5, 0, 45000), RiskLevel.NO_TRAVEL)
+        self.assertIs(assess_checkpoint(40, 0, 4, 45000), RiskLevel.NO_TRAVEL)
+
     def test_light_load_keeps_base_risk(self):
         self.assertIs(apply_load_rules(RiskLevel.MODERATE, 30.0, 10000), RiskLevel.MODERATE)
 

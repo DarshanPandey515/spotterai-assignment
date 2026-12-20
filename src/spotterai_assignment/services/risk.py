@@ -57,7 +57,7 @@ def apply_load_rules(risk: RiskLevel, wind_mph: float, load_lb: float) -> RiskLe
         return RiskLevel.NO_TRAVEL
     
     if wind_mph >= 35 and load_lb > 40000:
-        return RiskLevel.SEVERE
+        return max(risk, RiskLevel.SEVERE, key=lambda level: level.score)
     
     return risk
 
