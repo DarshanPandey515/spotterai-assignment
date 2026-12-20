@@ -59,3 +59,41 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("No fully-covered route", result.output)
         self.assertIn("Weather unavailable", result.output)
         self.assertEqual(forecasts.call_count, 1)
+
+
+class InputValidationTests(unittest.TestCase):
+    def test_past_departure_rejected(self):
+        with self.assertRaises(ValueError):
+            pipeline.run(
+                "a", "b", datetime.now(timezone.utc) - timedelta(hours=1), 1000
+            )
+
+    def test_negative_or_nonfinite_load_rejected(self):
+        for load in (-1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                pipeline.run(
+                    "a", "b", datetime.now(timezone.utc) + timedelta(hours=1), load
+                )
+
+    @patch.object(pipeline.weather, "get_forecasts")
+    @patch.object(pipeline.routing, "get_routes")
+    @patch.object(pipeline.geocoding, "geocode")
+    def test_complete_pipeline_ranks_and_counts_distance(
+        self, geocode, routes, forecasts
+    ):
+        from spotterai_assignment.core.models import HourlyWeather
+
+        geocode.return_value = GeoPoint(0, 0)
+        routes.return_value = [Route([GeoPoint(0, 0), GeoPoint(0, 1)], 100000, 3600)]
+        departure = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(
+            minute=0, second=0, microsecond=0
+        )
+        forecasts.side_effect = lambda points, last: {
+            point: [HourlyWeather(departure, 0, 0, 0), HourlyWeather(last, 0, 0, 0)]
+            for point in points
+        }
+        assessment = pipeline.run("a", "b", departure, 1000)[0]
+        self.assertTrue(assessment.is_recommended)
+        self.assertAlmostEqual(
+            assessment.covered_miles + assessment.uncovered_miles, 100000 / 1609.344
+        )

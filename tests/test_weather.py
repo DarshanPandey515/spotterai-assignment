@@ -101,3 +101,45 @@ class WeatherTests(unittest.TestCase):
             )
         )
         self.assertFalse(weather._cache)
+
+
+class ForecastWindowTests(unittest.TestCase):
+    def setUp(self):
+        weather._cache.clear()
+
+    @patch("spotterai_assignment.services.weather.httpx.Client")
+    def test_midnight_ceiling_requests_next_day(self, client_type):
+        client = client_type.return_value.__enter__.return_value
+        client.get.return_value.json.return_value = payload()
+        now = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
+        with patch.object(weather, "datetime") as clock:
+            clock.now.return_value = now
+            clock.fromtimestamp.side_effect = datetime.fromtimestamp
+            weather.get_forecasts([GeoPoint(1, 2)], now.replace(hour=23, minute=30))
+        self.assertEqual(client.get.call_args.kwargs["params"]["forecast_days"], 2)
+
+    @patch("spotterai_assignment.services.weather.httpx.Client")
+    def test_horizon_cap_and_lru_capacity(self, client_type):
+        client = client_type.return_value.__enter__.return_value
+        client.get.return_value.json.return_value = [payload(), payload()]
+        with patch.object(weather.config, "WEATHER_CACHE_SIZE", 1):
+            result = weather.get_forecasts(
+                [GeoPoint(1, 2), GeoPoint(3, 4)],
+                datetime.now(timezone.utc) + timedelta(days=30),
+            )
+        self.assertEqual(len(result), 2)
+        self.assertEqual(len(weather._cache), 1)
+        self.assertEqual(client.get.call_args.kwargs["params"]["forecast_days"], 16)
+
+    def test_missing_middle_hour_is_not_bridged(self):
+        item = weather._parse_forecast(payload())[0]
+        later = weather.HourlyWeather(item.dt + timedelta(hours=2), 0, 0, 0)
+        self.assertIsNone(
+            weather.weather_at([item, later], item.dt + timedelta(minutes=30))
+        )
+
+    def test_malformed_columns_rejected(self):
+        data = payload()
+        data["hourly"]["rain"] = []
+        with self.assertRaises(ValueError):
+            weather._parse_forecast(data)
