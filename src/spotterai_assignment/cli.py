@@ -20,7 +20,11 @@ def route(
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ):
     departure = datetime.fromisoformat(depart)
-    assessments = pipeline.run(origin, destination, departure, weight, interval)
+    try:
+        assessments = pipeline.run(origin, destination, departure, weight, interval)
+    except ValueError as error:
+        typer.secho(f"Error: {error}", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
 
     typer.echo("Route Comparison")
     typer.echo("Route  Distance(mi)  Duration(h)  Severe(mi)  High(mi)  AvgRisk  Recommended")
