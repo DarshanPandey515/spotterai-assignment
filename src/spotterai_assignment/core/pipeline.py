@@ -10,70 +10,40 @@ from spotterai_assignment.core.models import (
     Route,
     RouteAssessment,
 )
-from spotterai_assignment.services import geocoding, recommendation, risk, routing, weather
+from spotterai_assignment.services import (
+    geocoding,
+    recommendation,
+    risk,
+    routing,
+    weather,
+)
 
 MILES_TO_METERS = 1609.344
 
 
-def _build_checkpoints(
-    route: Route,
-    departure: datetime,
-    load_lb: float,
-    interval_miles: float,
+def _prepare_checkpoints(
+    route: Route, departure: datetime, interval_miles: float
 ) -> list[Checkpoint]:
-    
     cumulative = cumulative_distances(route.geometry)
-    
-    targets = checkpoints_at_intervals(
-        route.geometry,
-        cumulative,
-        interval_miles * MILES_TO_METERS,
+    if cumulative[-1] <= 0 or route.distance_m <= 0 or route.duration_s <= 0:
+        raise ValueError("Route must have positive distance and duration")
+    geometry_interval = (
+        interval_miles * MILES_TO_METERS * cumulative[-1] / route.distance_m
     )
-    
-    checkpoints = []
-    
-    for point, distance_m in targets:
-        eta = departure + timedelta(
-            seconds=(distance_m / route.distance_m) * route.duration_s
+    targets = checkpoints_at_intervals(route.geometry, cumulative, geometry_interval)
+    return [
+        Checkpoint(
+            point=point,
+            distance_m=distance / cumulative[-1] * route.distance_m,
+            eta=departure
+            + timedelta(seconds=distance / cumulative[-1] * route.duration_s),
+            wind_mph=None,
+            rain_in_hr=None,
+            snow_in_hr=None,
+            risk=None,
         )
-    
-        forecast = weather.get_hourly_forecast(point)
-        observed = weather.weather_at(forecast, eta)
-    
-        if observed is None:
-            checkpoints.append(
-                Checkpoint(
-                    point=point,
-                    distance_m=distance_m,
-                    eta=eta,
-                    wind_mph=None,
-                    rain_in_hr=None,
-                    snow_in_hr=None,
-                    risk=None,
-                )
-            )
-            continue
-    
-        risk_level = risk.assess_checkpoint(
-            observed.wind_mph,
-            observed.rain_in_hr,
-            observed.snow_in_hr,
-            load_lb,
-        )
-    
-        checkpoints.append(
-            Checkpoint(
-                point=point,
-                distance_m=distance_m,
-                eta=eta,
-                wind_mph=observed.wind_mph,
-                rain_in_hr=observed.rain_in_hr,
-                snow_in_hr=observed.snow_in_hr,
-                risk=risk_level,
-            )
-        )
-    
-    return checkpoints
+        for point, distance in targets
+    ]
 
 
 def run(
@@ -83,7 +53,7 @@ def run(
     load_lb: float,
     interval_miles: float = 25.0,
 ) -> list[RouteAssessment]:
-    
+
     if not math.isfinite(interval_miles) or interval_miles <= 0:
         raise ValueError("Sampling interval must be finite and positive")
     if not math.isfinite(load_lb) or load_lb < 0:
@@ -104,14 +74,29 @@ def run(
     origin = geocoding.geocode(origin_query)
     destination = geocoding.geocode(destination_query)
     routes = routing.get_routes(origin, destination, count=3)
-    
+
     if not routes:
         raise ValueError("No routes returned by routing service")
-    
-    assessments = []
-    
-    for route in routes:
-        checkpoints = _build_checkpoints(route, departure, load_lb, interval_miles)
-        assessments.append(recommendation.assess_route(route, checkpoints))
-    
+
+    groups = [
+        _prepare_checkpoints(route, departure, interval_miles) for route in routes
+    ]
+    checkpoints = [checkpoint for group in groups for checkpoint in group]
+    forecasts = weather.get_forecasts(
+        [checkpoint.point for checkpoint in checkpoints],
+        max(checkpoint.eta for checkpoint in checkpoints),
+    )
+    for checkpoint in checkpoints:
+        observed = weather.weather_at(forecasts[checkpoint.point], checkpoint.eta)
+        if observed is not None:
+            checkpoint.wind_mph = observed.wind_mph
+            checkpoint.rain_in_hr = observed.rain_in_hr
+            checkpoint.snow_in_hr = observed.snow_in_hr
+            checkpoint.risk = risk.assess_checkpoint(
+                observed.wind_mph, observed.rain_in_hr, observed.snow_in_hr, load_lb
+            )
+    assessments = [
+        recommendation.assess_route(route, group)
+        for route, group in zip(routes, groups)
+    ]
     return recommendation.recommend(assessments)
