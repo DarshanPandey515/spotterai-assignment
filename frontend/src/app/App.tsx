@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { useState } from 'react'
 import { RouteList } from '../features/routes/RouteList'
 import { Checkpoints } from '../features/routes/CheckpointDetails'
@@ -5,6 +6,9 @@ import { ConnectionStatus } from '../components/ConnectionStatus'
 import { useConnection } from '../features/connection/useConnection'
 import { TripForm } from '../features/trip/TripForm'
 import { useTrip } from '../features/trip/useTrip'
+
+const RouteMap = lazy(() => import('../map/RouteMap'))
+const noRoutes: import('../api/types').Route[] = []
 
 export default function App() {
   const connection = useConnection()
@@ -96,7 +100,37 @@ export default function App() {
             />
           )}
         </aside>
-        <section aria-label="Trip results" className="p-8">
+        <section
+          aria-label="Trip results"
+          className="space-y-4 p-4 sm:p-6 lg:sticky lg:top-0 lg:self-start"
+        >
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                className="h-[440px] rounded-xl border border-ink/10 bg-ink/5 p-6 text-sm"
+              >
+                Loading map…
+              </div>
+            }
+          >
+            <RouteMap
+              routes={assessment?.result.routes ?? noRoutes}
+              generation={assessment?.generation ?? 0}
+              selectedId={selectedId}
+              onSelect={selectRoute}
+              onCheckpoint={(routeId, index) => {
+                if (assessment) {
+                  setSelection({ generation: assessment.generation, routeId })
+                  setCheckpoint({
+                    generation: assessment.generation,
+                    routeId,
+                    index,
+                  })
+                }
+              }}
+            />
+          </Suspense>
           {selectedRoute ? (
             <Checkpoints
               route={selectedRoute}
