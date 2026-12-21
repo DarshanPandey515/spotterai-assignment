@@ -1,5 +1,8 @@
 import { lazy, Suspense } from 'react'
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { ForecastPanel } from '../features/forecast/ForecastPanel'
+import type { MapHandle } from '../map/RouteMap'
+import { emptyPoints } from '../map/sources'
 import { RouteList } from '../features/routes/RouteList'
 import { Checkpoints } from '../features/routes/CheckpointDetails'
 import { ConnectionStatus } from '../components/ConnectionStatus'
@@ -11,6 +14,16 @@ const RouteMap = lazy(() => import('../map/RouteMap'))
 const noRoutes: import('../api/types').Route[] = []
 
 export default function App() {
+  const map = useRef<MapHandle | null>(null)
+  const latestFrame = useRef(emptyPoints)
+  const attachMap = useCallback((handle: MapHandle | null) => {
+    map.current = handle
+    handle?.setFrame(latestFrame.current)
+  }, [])
+  const setFrame = useCallback<MapHandle['setFrame']>((frame) => {
+    latestFrame.current = frame
+    map.current?.setFrame(frame)
+  }, [])
   const connection = useConnection()
   const trip = useTrip()
   const [selection, setSelection] = useState<{
@@ -115,6 +128,7 @@ export default function App() {
             }
           >
             <RouteMap
+              ref={attachMap}
               routes={assessment?.result.routes ?? noRoutes}
               generation={assessment?.generation ?? 0}
               selectedId={selectedId}
@@ -131,6 +145,18 @@ export default function App() {
               }}
             />
           </Suspense>
+          {(trip.pending || trip.error) && assessment && (
+            <p className="text-xs font-medium">
+              Map and forecast show the previous assessment.
+            </p>
+          )}
+          <ForecastPanel
+            route={selectedRoute}
+            generation={assessment?.generation ?? 0}
+            load={assessment?.input.load_lb ?? 0}
+            capabilities={connection.capabilities}
+            onFrame={setFrame}
+          />
           {selectedRoute ? (
             <Checkpoints
               route={selectedRoute}
