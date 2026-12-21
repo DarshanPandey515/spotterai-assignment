@@ -3,14 +3,14 @@ import warnings
 
 import httpx
 
-from spotterai_assignment import config
-from spotterai_assignment.core.geometry import (
+from route_weather import config
+from route_weather.geometry import (
     EARTH_RADIUS_M,
     checkpoints_at_intervals,
     cumulative_distances,
     haversine_m,
 )
-from spotterai_assignment.core.models import GeoPoint, Route
+from route_weather.models import GeoPoint, Route
 
 
 def _request_routes(points: list[GeoPoint]) -> list[Route]:

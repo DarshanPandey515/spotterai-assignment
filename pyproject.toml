@@ -1,21 +1,17 @@
 [project]
 name = "spotterai-assignment"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-authors = [
-    { name = "Darshan Pandey", email = "pandeydarshan61@gmail.com" }
-]
 requires-python = ">=3.13"
-dependencies = [
-    "dotenv>=0.9.9",
-    "httpx>=0.29.0",
-    "typer>=0.29.5",
-]
+dependencies = []
 
-[project.scripts]
-spotterai-assignment = "spotterai_assignment.cli:app"
+[tool.uv]
+package = false
 
-[build-system]
-requires = ["uv_build>=0.12.5,<0.13.0"]
-build-backend = "uv_build"
+[tool.uv.workspace]
+members = ["route_weather", "backend"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["route_weather/tests", "backend/tests"]

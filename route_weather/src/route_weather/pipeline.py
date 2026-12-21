@@ -1,22 +1,17 @@
 import math
 from datetime import datetime, timedelta, timezone
 
-from spotterai_assignment.core.geometry import (
+from route_weather.geometry import (
     checkpoints_at_intervals,
     cumulative_distances,
 )
-from spotterai_assignment.core.models import (
+from route_weather.models import (
     Checkpoint,
     Route,
     RouteAssessment,
 )
-from spotterai_assignment.services import (
-    geocoding,
-    recommendation,
-    risk,
-    routing,
-    weather,
-)
+from route_weather import recommendation, risk
+from route_weather.providers import geocoding, routing, weather
 
 MILES_TO_METERS = 1609.344
 

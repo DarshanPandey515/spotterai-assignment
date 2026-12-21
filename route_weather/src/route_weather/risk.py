@@ -1,4 +1,4 @@
-from spotterai_assignment.core.models import RiskLevel
+from route_weather.models import RiskLevel
 
 
 def classify_wind(mph: float) -> RiskLevel:

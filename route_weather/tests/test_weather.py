@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 
-from spotterai_assignment.core.models import GeoPoint
-from spotterai_assignment.services import weather
+from route_weather.models import GeoPoint
+from route_weather.providers import weather
 
 
 def payload(snow_unit="inch"):
@@ -59,7 +59,7 @@ class WeatherTests(unittest.TestCase):
         self.assertIsNone(weather.weather_at(forecast, instant - timedelta(hours=1)))
         self.assertIsNone(weather.weather_at(forecast, instant + timedelta(seconds=1)))
 
-    @patch("spotterai_assignment.services.weather.httpx.Client")
+    @patch("route_weather.providers.weather.httpx.Client")
     def test_batches_cache_and_expiry(self, client_type):
         client = client_type.return_value.__enter__.return_value
         response = MagicMock()
@@ -77,7 +77,7 @@ class WeatherTests(unittest.TestCase):
                 weather.get_forecasts(points, datetime.now(timezone.utc))
                 self.assertEqual(client.get.call_count, 4)
 
-    @patch("spotterai_assignment.services.weather.httpx.Client")
+    @patch("route_weather.providers.weather.httpx.Client")
     def test_failure_not_cached(self, client_type):
         client = client_type.return_value.__enter__.return_value
         client.get.side_effect = httpx.ConnectError("offline")
@@ -87,7 +87,7 @@ class WeatherTests(unittest.TestCase):
         )
         self.assertFalse(weather._cache)
 
-    @patch("spotterai_assignment.services.weather.httpx.Client")
+    @patch("route_weather.providers.weather.httpx.Client")
     def test_partial_batch_rejected(self, client_type):
         client = client_type.return_value.__enter__.return_value
         client.get.return_value.json.return_value = [payload()]
@@ -107,7 +107,7 @@ class ForecastWindowTests(unittest.TestCase):
     def setUp(self):
         weather._cache.clear()
 
-    @patch("spotterai_assignment.services.weather.httpx.Client")
+    @patch("route_weather.providers.weather.httpx.Client")
     def test_midnight_ceiling_requests_next_day(self, client_type):
         client = client_type.return_value.__enter__.return_value
         client.get.return_value.json.return_value = payload()
@@ -118,7 +118,7 @@ class ForecastWindowTests(unittest.TestCase):
             weather.get_forecasts([GeoPoint(1, 2)], now.replace(hour=23, minute=30))
         self.assertEqual(client.get.call_args.kwargs["params"]["forecast_days"], 2)
 
-    @patch("spotterai_assignment.services.weather.httpx.Client")
+    @patch("route_weather.providers.weather.httpx.Client")
     def test_horizon_cap_and_lru_capacity(self, client_type):
         client = client_type.return_value.__enter__.return_value
         client.get.return_value.json.return_value = [payload(), payload()]

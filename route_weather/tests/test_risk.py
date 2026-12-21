@@ -1,7 +1,7 @@
 import unittest
 
-from spotterai_assignment.core.models import RiskLevel
-from spotterai_assignment.services.risk import (
+from route_weather.models import RiskLevel
+from route_weather.risk import (
     apply_load_rules,
     assess_checkpoint,
     classify_rain,

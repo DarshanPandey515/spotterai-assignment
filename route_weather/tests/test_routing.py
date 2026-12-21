@@ -3,8 +3,8 @@ from unittest.mock import patch
 
 import httpx
 
-from spotterai_assignment.core.models import GeoPoint, Route
-from spotterai_assignment.services import routing
+from route_weather.models import GeoPoint, Route
+from route_weather.providers import routing
 
 
 def route(offset=0, distance=100000):

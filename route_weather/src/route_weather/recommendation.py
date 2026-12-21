@@ -1,4 +1,4 @@
-from spotterai_assignment.core.models import (
+from route_weather.models import (
     Checkpoint,
     RiskLevel,
     Route,

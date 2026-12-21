@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from spotterai_assignment import config
-from spotterai_assignment.core.models import GeoPoint, HourlyWeather
+from route_weather import config
+from route_weather.models import GeoPoint, HourlyWeather
 
 MAX_FORECAST_DAYS = 16
 HOURLY_FIELDS = ("wind_speed_10m", "rain", "showers", "snowfall")

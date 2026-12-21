@@ -2,8 +2,8 @@ from urllib.parse import quote
 
 import httpx
 
-from spotterai_assignment.config import MAPBOX_ACCESS_TOKEN, MAPBOX_BASE_URL
-from spotterai_assignment.core.models import GeoPoint
+from route_weather.config import MAPBOX_ACCESS_TOKEN, MAPBOX_BASE_URL
+from route_weather.models import GeoPoint
 
 
 def geocode(query: str) -> GeoPoint:

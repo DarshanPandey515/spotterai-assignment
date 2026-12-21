@@ -1,14 +1,14 @@
 import unittest
 from datetime import datetime, timezone
 
-from spotterai_assignment.core.models import (
+from route_weather.models import (
     Checkpoint,
     GeoPoint,
     RiskLevel,
     Route,
     RouteAssessment,
 )
-from spotterai_assignment.services.recommendation import assess_route, recommend
+from route_weather.recommendation import assess_route, recommend
 
 
 def _route(distance_m: float, duration_s: float) -> Route:

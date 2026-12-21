@@ -1,7 +1,7 @@
 import math
 from typing import List, Tuple
 
-from spotterai_assignment.core.models import GeoPoint
+from route_weather.models import GeoPoint
 
 EARTH_RADIUS_M = 6371000
 
