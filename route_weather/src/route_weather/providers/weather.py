@@ -3,13 +3,15 @@ import time
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
-import httpx
+from threading import RLock
 
 from route_weather import config
+from route_weather.budget import check_budget
+from route_weather.providers.http import get_many_json
 from route_weather.models import GeoPoint, HourlyWeather, ForecastResult, ResultWarning
 from route_weather.errors import ProviderFailure, RequestTimeout
 
-MAX_FORECAST_DAYS = 16
+MAX_FORECAST_DAYS = config.FORECAST_DAYS
 HOURLY_FIELDS = ("wind_speed_10m", "rain", "showers", "snowfall")
 _cache: OrderedDict[tuple, tuple[float, list[HourlyWeather]]] = OrderedDict()
 
@@ -74,6 +76,14 @@ def _cache_key(point: GeoPoint, days: int, today) -> tuple:
     return (point, days, today, config.OPEN_METEO_BASE_URL, HOURLY_FIELDS)
 
 
+_cache_lock = RLock()
+
+
+def clear_cache() -> None:
+    with _cache_lock:
+        _cache.clear()
+
+
 def get_forecasts(points: list[GeoPoint], last_eta: datetime) -> ForecastResult:
     now = datetime.now(timezone.utc)
     last_slot = last_eta.astimezone(timezone.utc).replace(
@@ -83,79 +93,95 @@ def get_forecasts(points: list[GeoPoint], last_eta: datetime) -> ForecastResult:
         last_slot += timedelta(hours=1)
     days = max(1, min(MAX_FORECAST_DAYS, (last_slot.date() - now.date()).days + 1))
     results = {}
-    failures = []
     missing = []
-    for key, (expires, _) in list(_cache.items()):
-        if expires <= time.monotonic():
-            del _cache[key]
-    for point in dict.fromkeys(points):
-        key = _cache_key(point, days, now.date())
-        if key in _cache:
-            _cache.move_to_end(key)
-            results[point] = _cache[key][1]
-        else:
-            missing.append(point)
-    with httpx.Client(timeout=30) as client:
-        for start in range(0, len(missing), config.WEATHER_BATCH_SIZE):
-            batch = missing[start : start + config.WEATHER_BATCH_SIZE]
-            params = {
-                "latitude": ",".join(str(point.lat) for point in batch),
-                "longitude": ",".join(str(point.lon) for point in batch),
-                "hourly": ",".join(HOURLY_FIELDS),
-                "wind_speed_unit": "mph",
-                "precipitation_unit": "inch",
-                "timezone": "GMT",
-                "timeformat": "unixtime",
-                "forecast_days": days,
-            }
-            if config.OPEN_METEO_API_KEY:
-                params["apikey"] = config.OPEN_METEO_API_KEY
-            try:
-                response = client.get(
-                    f"{config.OPEN_METEO_BASE_URL}/v1/forecast", params=params
+    with _cache_lock:
+        for key, (expires, _) in list(_cache.items()):
+            if expires <= time.monotonic():
+                del _cache[key]
+        for point in dict.fromkeys(points):
+            key = _cache_key(point, days, now.date())
+            if key in _cache:
+                _cache.move_to_end(key)
+                results[point] = list(_cache[key][1])
+            else:
+                missing.append(point)
+    batches = [
+        missing[start : start + config.WEATHER_BATCH_SIZE]
+        for start in range(0, len(missing), config.WEATHER_BATCH_SIZE)
+    ]
+    parameters = []
+    for batch in batches:
+        check_budget()
+        params = {
+            "latitude": ",".join(str(point.lat) for point in batch),
+            "longitude": ",".join(str(point.lon) for point in batch),
+            "hourly": ",".join(HOURLY_FIELDS),
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "timezone": "GMT",
+            "timeformat": "unixtime",
+            "forecast_days": days,
+        }
+        if config.OPEN_METEO_API_KEY:
+            params["apikey"] = config.OPEN_METEO_API_KEY
+        parameters.append(params)
+    responses = (
+        get_many_json(f"{config.OPEN_METEO_BASE_URL}/v1/forecast", parameters)
+        if parameters
+        else []
+    )
+    failures = []
+    for batch, payloads in zip(batches, responses):
+        check_budget()
+        if isinstance(payloads, dict):
+            payloads = [payloads]
+        if (
+            isinstance(payloads, Exception)
+            or not isinstance(payloads, list)
+            or len(payloads) != len(batch)
+        ):
+            failures.append(
+                payloads
+                if isinstance(payloads, Exception)
+                else ProviderFailure(
+                    "weather_failed", "Invalid weather batch response."
                 )
-                response.raise_for_status()
-                payloads = response.json()
-                if isinstance(payloads, dict):
-                    payloads = [payloads]
-                if not isinstance(payloads, list) or len(payloads) != len(batch):
-                    raise ValueError("Weather batch response length mismatch")
-                parsed = [_parse_forecast(payload) for payload in payloads]
-            except (
-                httpx.HTTPError,
-                ValueError,
-                TypeError,
-                AttributeError,
-                OverflowError,
-            ) as error:
-                failures.append(error)
-                for point in batch:
-                    results[point] = []
+            )
+            results.update({point: [] for point in batch})
+            continue
+        for point, payload in zip(batch, payloads):
+            try:
+                forecast = _parse_forecast(payload)
+            except (ValueError, TypeError, AttributeError, OverflowError):
+                failures.append(
+                    ProviderFailure("weather_failed", "Invalid weather response.")
+                )
+                results[point] = []
                 continue
-            for point, forecast in zip(batch, parsed):
-                results[point] = forecast
-                if forecast:
+            results[point] = forecast
+            if forecast:
+                with _cache_lock:
                     key = _cache_key(point, days, now.date())
                     _cache[key] = (
                         time.monotonic() + config.WEATHER_CACHE_TTL,
-                        forecast,
+                        list(forecast),
                     )
                     _cache.move_to_end(key)
                     while len(_cache) > config.WEATHER_CACHE_SIZE:
                         _cache.popitem(last=False)
     if failures and not any(results.values()):
-        if all(isinstance(error, httpx.TimeoutException) for error in failures):
+        if all(isinstance(error, RequestTimeout) for error in failures):
             raise RequestTimeout("weather_timeout", "Weather provider timed out.")
         raise ProviderFailure("weather_failed", "Weather provider failed.")
-    result_warnings = []
+    warnings = []
     if failures:
-        result_warnings.append(
+        warnings.append(
             ResultWarning(
                 "partial_weather_failure",
                 "Some weather requests failed; coverage is incomplete.",
             )
         )
-    return ForecastResult(results, result_warnings)
+    return ForecastResult(results, warnings)
 
 
 def weather_at(forecast: list[HourlyWeather], eta: datetime) -> HourlyWeather | None:

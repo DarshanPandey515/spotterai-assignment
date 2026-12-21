@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+from route_weather.errors import ProviderFailure
 
 from route_weather.models import GeoPoint, Route
 from route_weather.providers import routing
@@ -11,9 +12,6 @@ def route(offset=0, distance=100000):
     return Route(
         [GeoPoint(0, 0), GeoPoint(offset, 0.5), GeoPoint(0, 1)], distance, 3600
     )
-
-
-from route_weather.errors import ProviderFailure
 
 
 class RoutingTests(unittest.TestCase):

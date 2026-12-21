@@ -1,14 +1,14 @@
-import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import httpx
+import pytest
 
 from route_weather.models import GeoPoint
 from route_weather.providers import weather
+from route_weather.errors import ProviderFailure, RequestTimeout
 
 
-def payload(snow_unit="inch"):
+def payload(snow_unit="inch", wind=30):
     return {
         "hourly_units": {
             "time": "unixtime",
@@ -19,7 +19,7 @@ def payload(snow_unit="inch"):
         },
         "hourly": {
             "time": [1893492000],
-            "wind_speed_10m": [30],
+            "wind_speed_10m": [wind],
             "rain": [0.1],
             "showers": [0.2],
             "snowfall": [2.54],
@@ -27,112 +27,135 @@ def payload(snow_unit="inch"):
     }
 
 
-class WeatherTests(unittest.TestCase):
-    def setUp(self):
-        weather._cache.clear()
+@pytest.fixture(autouse=True)
+def empty_cache():
+    weather.clear_cache()
+    yield
+    weather.clear_cache()
 
-    def test_live_observed_imperial_units(self):
-        item = weather._parse_forecast(payload())[0]
-        self.assertAlmostEqual(item.rain_in_hr, 0.3)
-        self.assertEqual(item.snow_in_hr, 2.54)
-        self.assertEqual(item.wind_mph, 30)
 
-    def test_centimeter_snow_conversion(self):
-        self.assertAlmostEqual(weather._parse_forecast(payload("cm"))[0].snow_in_hr, 1)
+def test_live_observed_units_and_rain_showers():
+    item = weather._parse_forecast(payload())[0]
+    assert item.rain_in_hr == pytest.approx(0.3)
+    assert item.snow_in_hr == 2.54
+    assert item.wind_mph == 30
 
-    def test_null_is_unavailable(self):
-        data = payload()
-        data["hourly"]["showers"] = [None]
-        self.assertEqual(weather._parse_forecast(data), [])
 
-    def test_unknown_unit_rejected(self):
-        with self.assertRaises(ValueError):
-            weather._parse_forecast(payload("feet"))
+def test_centimeter_snow_conversion():
+    assert weather._parse_forecast(payload("cm"))[0].snow_in_hr == pytest.approx(1)
 
-    def test_exact_ceiling_slot_and_missing_intervals(self):
-        forecast = weather._parse_forecast(payload())
-        instant = forecast[0].dt
-        self.assertIs(weather.weather_at(forecast, instant), forecast[0])
-        self.assertIs(
-            weather.weather_at(forecast, instant - timedelta(minutes=30)), forecast[0]
-        )
-        self.assertIsNone(weather.weather_at(forecast, instant - timedelta(hours=1)))
-        self.assertIsNone(weather.weather_at(forecast, instant + timedelta(seconds=1)))
 
-    @patch("route_weather.providers.weather.httpx.Client")
-    def test_batches_cache_and_expiry(self, client_type):
-        client = client_type.return_value.__enter__.return_value
-        response = MagicMock()
-        response.json.return_value = payload()
-        client.get.return_value = response
-        points = [GeoPoint(1, 2), GeoPoint(3, 4), GeoPoint(1, 2)]
-        with patch.object(weather.config, "WEATHER_BATCH_SIZE", 1):
-            with patch.object(weather.time, "monotonic", return_value=0):
-                result = weather.get_forecasts(points, datetime.now(timezone.utc))
-                self.assertEqual(len(result.forecasts), 2)
-                self.assertEqual(client.get.call_count, 2)
-                weather.get_forecasts(points, datetime.now(timezone.utc))
-                self.assertEqual(client.get.call_count, 2)
-            with patch.object(weather.time, "monotonic", return_value=10000):
-                weather.get_forecasts(points, datetime.now(timezone.utc))
-                self.assertEqual(client.get.call_count, 4)
+def test_null_is_unavailable():
+    assert weather._parse_forecast(payload(wind=None)) == []
 
-    @patch("route_weather.providers.weather.httpx.Client")
-    def test_failure_not_cached(self, client_type):
-        client = client_type.return_value.__enter__.return_value
-        client.get.side_effect = httpx.ConnectError("offline")
-        point = GeoPoint(1, 2)
-        with self.assertRaises(weather.ProviderFailure):
-            weather.get_forecasts([point], datetime.now(timezone.utc))
-        self.assertFalse(weather._cache)
 
-    @patch("route_weather.providers.weather.httpx.Client")
-    def test_partial_batch_rejected(self, client_type):
-        client = client_type.return_value.__enter__.return_value
-        client.get.return_value.json.return_value = [payload()]
-        points = [GeoPoint(1, 2), GeoPoint(3, 4)]
-        with self.assertRaises(weather.ProviderFailure):
+def test_unknown_unit_rejected():
+    with pytest.raises(ValueError):
+        weather._parse_forecast(payload("feet"))
+
+
+def test_ceiling_slot_boundaries():
+    forecast = weather._parse_forecast(payload())
+    instant = forecast[0].dt
+    assert weather.weather_at(forecast, instant) is forecast[0]
+    assert weather.weather_at(forecast, instant - timedelta(minutes=30)) is forecast[0]
+    assert weather.weather_at(forecast, instant - timedelta(hours=1)) is None
+    assert weather.weather_at(forecast, instant + timedelta(seconds=1)) is None
+
+
+@patch.object(weather, "get_many_json")
+def test_batches_cache_and_expiry(fetch):
+    fetch.return_value = [payload(), payload()]
+    points = [GeoPoint(1, 2), GeoPoint(3, 4), GeoPoint(1, 2)]
+    with patch.object(weather.config, "WEATHER_BATCH_SIZE", 1):
+        with patch.object(weather.time, "monotonic", return_value=0):
+            result = weather.get_forecasts(points, datetime.now(timezone.utc))
+            assert len(result.forecasts) == 2
+            assert len(fetch.call_args.args[1]) == 2
             weather.get_forecasts(points, datetime.now(timezone.utc))
-        self.assertFalse(weather._cache)
+            assert fetch.call_count == 1
+        with patch.object(weather.time, "monotonic", return_value=10000):
+            weather.get_forecasts(points, datetime.now(timezone.utc))
+            assert fetch.call_count == 2
 
 
-class ForecastWindowTests(unittest.TestCase):
-    def setUp(self):
-        weather._cache.clear()
+@patch.object(weather, "get_many_json")
+def test_total_failure_is_not_cached(fetch):
+    fetch.return_value = [ProviderFailure("failed", "offline")]
+    with pytest.raises(ProviderFailure):
+        weather.get_forecasts([GeoPoint(1, 2)], datetime.now(timezone.utc))
+    assert not weather._cache
 
-    @patch("route_weather.providers.weather.httpx.Client")
-    def test_midnight_ceiling_requests_next_day(self, client_type):
-        client = client_type.return_value.__enter__.return_value
-        client.get.return_value.json.return_value = payload()
-        now = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
-        with patch.object(weather, "datetime") as clock:
-            clock.now.return_value = now
-            clock.fromtimestamp.side_effect = datetime.fromtimestamp
-            weather.get_forecasts([GeoPoint(1, 2)], now.replace(hour=23, minute=30))
-        self.assertEqual(client.get.call_args.kwargs["params"]["forecast_days"], 2)
 
-    @patch("route_weather.providers.weather.httpx.Client")
-    def test_horizon_cap_and_lru_capacity(self, client_type):
-        client = client_type.return_value.__enter__.return_value
-        client.get.return_value.json.return_value = [payload(), payload()]
-        with patch.object(weather.config, "WEATHER_CACHE_SIZE", 1):
-            result = weather.get_forecasts(
-                [GeoPoint(1, 2), GeoPoint(3, 4)],
-                datetime.now(timezone.utc) + timedelta(days=30),
-            )
-        self.assertEqual(len(result.forecasts), 2)
-        self.assertEqual(len(weather._cache), 1)
-        self.assertEqual(client.get.call_args.kwargs["params"]["forecast_days"], 16)
+@patch.object(weather, "get_many_json")
+def test_total_timeout(fetch):
+    fetch.return_value = [RequestTimeout("timeout", "timeout")]
+    with pytest.raises(RequestTimeout):
+        weather.get_forecasts([GeoPoint(1, 2)], datetime.now(timezone.utc))
 
-    def test_missing_middle_hour_is_not_bridged(self):
-        item = weather._parse_forecast(payload())[0]
-        later = weather.HourlyWeather(item.dt + timedelta(hours=2), 0, 0, 0)
-        self.assertIsNone(
-            weather.weather_at([item, later], item.dt + timedelta(minutes=30))
+
+@patch.object(weather, "get_many_json")
+def test_partial_batch_rejected(fetch):
+    fetch.return_value = [[payload()]]
+    with pytest.raises(ProviderFailure):
+        weather.get_forecasts(
+            [GeoPoint(1, 2), GeoPoint(3, 4)], datetime.now(timezone.utc)
         )
+    assert not weather._cache
 
-    def test_malformed_columns_rejected(self):
-        data = payload()
-        data["hourly"]["rain"] = []
-        with self.assertRaises(ValueError):
-            weather._parse_forecast(data)
+
+@patch.object(weather, "get_many_json")
+def test_partial_failure_preserves_good_batch(fetch):
+    fetch.return_value = [payload(), ProviderFailure("failed", "offline")]
+    with patch.object(weather.config, "WEATHER_BATCH_SIZE", 1):
+        result = weather.get_forecasts(
+            [GeoPoint(1, 2), GeoPoint(3, 4)], datetime.now(timezone.utc)
+        )
+    assert result.forecasts[GeoPoint(1, 2)]
+    assert not result.forecasts[GeoPoint(3, 4)]
+    assert result.warnings[0].code == "partial_weather_failure"
+
+
+@patch.object(weather, "get_many_json")
+def test_valid_empty_forecast_is_not_provider_failure(fetch):
+    fetch.return_value = [payload(wind=None)]
+    result = weather.get_forecasts([GeoPoint(1, 2)], datetime.now(timezone.utc))
+    assert not result.forecasts[GeoPoint(1, 2)]
+    assert not result.warnings
+
+
+@patch.object(weather, "get_many_json")
+def test_midnight_ceiling_requests_next_day(fetch):
+    fetch.return_value = [payload()]
+    now = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
+    with patch.object(weather, "datetime") as clock:
+        clock.now.return_value = now
+        clock.fromtimestamp.side_effect = datetime.fromtimestamp
+        weather.get_forecasts([GeoPoint(1, 2)], now.replace(hour=23, minute=30))
+    assert fetch.call_args.args[1][0]["forecast_days"] == 2
+
+
+@patch.object(weather, "get_many_json")
+def test_horizon_and_lru_limits(fetch):
+    fetch.return_value = [[payload(), payload()]]
+    with patch.object(weather.config, "WEATHER_CACHE_SIZE", 1):
+        result = weather.get_forecasts(
+            [GeoPoint(1, 2), GeoPoint(3, 4)],
+            datetime.now(timezone.utc) + timedelta(days=30),
+        )
+    assert len(result.forecasts) == 2
+    assert len(weather._cache) == 1
+    assert fetch.call_args.args[1][0]["forecast_days"] == 16
+
+
+def test_missing_middle_hour_not_bridged():
+    item = weather._parse_forecast(payload())[0]
+    later = weather.HourlyWeather(item.dt + timedelta(hours=2), 0, 0, 0)
+    assert weather.weather_at([item, later], item.dt + timedelta(minutes=30)) is None
+
+
+def test_malformed_columns():
+    data = payload()
+    data["hourly"]["rain"] = []
+    with pytest.raises(ValueError):
+        weather._parse_forecast(data)

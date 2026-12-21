@@ -3,6 +3,8 @@ import math
 import httpx
 
 from route_weather import config
+from route_weather.budget import check_budget, remaining_seconds
+from route_weather.providers.http import get_json
 from route_weather.geometry import (
     EARTH_RADIUS_M,
     checkpoints_at_intervals,
@@ -15,7 +17,7 @@ from route_weather.errors import ProviderFailure, RequestTimeout
 
 def _request_routes(points: list[GeoPoint]) -> list[Route]:
     coordinates = ";".join(f"{point.lon},{point.lat}" for point in points)
-    response = httpx.get(
+    payload = get_json(
         f"{config.MAPBOX_BASE_URL}/directions/v5/mapbox/driving/{coordinates}",
         params={
             "alternatives": "true",
@@ -23,11 +25,9 @@ def _request_routes(points: list[GeoPoint]) -> list[Route]:
             "overview": "full",
             "access_token": config.MAPBOX_ACCESS_TOKEN,
         },
-        timeout=60,
     )
-    response.raise_for_status()
     routes = []
-    for item in response.json().get("routes", []):
+    for item in payload.get("routes", []):
         try:
             route = Route(
                 geometry=[
@@ -75,6 +75,8 @@ def _samples(route: Route) -> list[GeoPoint]:
 
 
 def _segment_distance(point: GeoPoint, start: GeoPoint, end: GeoPoint) -> float:
+    check_budget()
+
     def project(other: GeoPoint) -> tuple[float, float]:
         longitude = (other.lon - point.lon + 180) % 360 - 180
         return (
@@ -93,6 +95,7 @@ def _segment_distance(point: GeoPoint, start: GeoPoint, end: GeoPoint) -> float:
 
 
 def _overlap(first: Route, second: Route) -> float:
+    check_budget()
     samples = _samples(first)
     tolerance = min(
         config.ROUTE_PROXIMITY_M, first.distance_m * config.ROUTE_OFFSET_RATIO / 2
@@ -194,6 +197,14 @@ def get_routes(
     primary = accepted[0]
     try:
         for waypoint in _waypoints(primary):
+            if remaining_seconds() < config.PROVIDER_TIMEOUT_SECONDS:
+                result_warnings.append(
+                    ResultWarning(
+                        "route_probe_budget",
+                        "Optional discovery stopped to preserve time for weather.",
+                    )
+                )
+                break
             candidates = _request_routes([origin, waypoint, destination])
             for candidate in candidates:
                 if candidate.distance_m > primary.distance_m * (
@@ -205,7 +216,14 @@ def get_routes(
                 accepted.append(candidate)
                 if len(accepted) >= count:
                     return RoutingResult(accepted, result_warnings)
-    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+    except (
+        httpx.HTTPError,
+        ProviderFailure,
+        RequestTimeout,
+        ValueError,
+        TypeError,
+        KeyError,
+    ):
         result_warnings.append(
             ResultWarning(
                 "route_probe_failed",

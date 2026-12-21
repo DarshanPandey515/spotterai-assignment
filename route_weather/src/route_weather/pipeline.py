@@ -11,7 +11,9 @@ from route_weather.models import (
     TripResult,
     ResultWarning,
 )
-from route_weather import recommendation, risk
+from route_weather import recommendation, risk, config
+from route_weather.budget import within_budget, check_budget
+from route_weather.errors import InvalidInput
 from route_weather.providers import geocoding, routing, weather
 
 MILES_TO_METERS = 1609.344
@@ -42,6 +44,7 @@ def _prepare_checkpoints(
     ]
 
 
+@within_budget
 def assess_trip(
     origin_query: str,
     destination_query: str,
@@ -51,20 +54,40 @@ def assess_trip(
 ) -> TripResult:
 
     if not math.isfinite(interval_miles) or interval_miles <= 0:
-        raise ValueError("Sampling interval must be finite and positive")
-    if not math.isfinite(load_lb) or load_lb < 0:
-        raise ValueError("Load weight must be finite and nonnegative")
+        raise InvalidInput(
+            "invalid_interval", "Sampling interval must be finite and positive."
+        )
+    if not math.isfinite(load_lb) or not 0 <= load_lb <= config.MAX_LOAD_LB:
+        raise InvalidInput(
+            "invalid_load",
+            "Load weight must be between 0 and 150000 lb.",
+            {"load_lb": ["Out of range."]},
+        )
     if not origin_query.strip() or not destination_query.strip():
-        raise ValueError("Origin and destination are required")
+        raise InvalidInput("invalid_location", "Origin and destination are required.")
 
-    if departure.tzinfo is None:
-        departure = departure.replace(tzinfo=timezone.utc)
+    if departure.tzinfo is None or departure.utcoffset() is None:
+        raise InvalidInput(
+            "invalid_departure",
+            "Departure requires a timezone offset.",
+            {"departure_at": ["Timezone is required."]},
+        )
     now = datetime.now(timezone.utc)
-    if departure < now:
-        raise ValueError(
-            f"Departure {departure.isoformat()} is in the past "
-            f"(now={now.isoformat()}). Use a future time, e.g. "
-            f"{(now + timedelta(hours=1)).isoformat()}"
+    horizon = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+        days=config.FORECAST_DAYS
+    )
+    last_slot = horizon - timedelta(hours=1)
+    if departure < now - timedelta(seconds=config.DEPARTURE_GRACE_SECONDS):
+        raise InvalidInput(
+            "past_departure",
+            "Departure is more than five minutes in the past.",
+            {"departure_at": ["Choose a recent or future departure."]},
+        )
+    if departure > last_slot:
+        raise InvalidInput(
+            "departure_out_of_range",
+            "Departure is beyond the forecast horizon.",
+            {"departure_at": ["Choose a departure within the forecast horizon."]},
         )
 
     origin = geocoding.geocode(origin_query)
@@ -74,7 +97,7 @@ def assess_trip(
     result_warnings = list(routing_result.warnings)
 
     if not routes:
-        raise ValueError("No routes returned by routing service")
+        raise InvalidInput("no_routes", "No route was found for these locations.")
 
     groups = [
         _prepare_checkpoints(route, departure, interval_miles) for route in routes
@@ -94,6 +117,7 @@ def assess_trip(
             )
         )
     for checkpoint in checkpoints:
+        check_budget()
         observed = weather.weather_at(forecasts[checkpoint.point], checkpoint.eta)
         if observed is not None:
             checkpoint.wind_mph = observed.wind_mph
