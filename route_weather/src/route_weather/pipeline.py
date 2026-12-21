@@ -13,7 +13,7 @@ from route_weather.models import (
 )
 from route_weather import recommendation, risk, config
 from route_weather.budget import within_budget, check_budget
-from route_weather.errors import InvalidInput
+from route_weather.errors import InvalidInput, ProviderFailure
 from route_weather.providers import geocoding, routing, weather
 
 MILES_TO_METERS = 1609.344
@@ -126,6 +126,13 @@ def assess_trip(
             checkpoint.risk = risk.assess_checkpoint(
                 observed.wind_mph, observed.rain_in_hr, observed.snow_in_hr, load_lb
             )
+    if any(
+        warning.code == "partial_weather_failure" for warning in result_warnings
+    ) and not any(checkpoint.risk is not None for checkpoint in checkpoints):
+        raise ProviderFailure(
+            "weather_failed",
+            "Weather requests failed and no usable checkpoint weather remains.",
+        )
     assessments = [
         recommendation.assess_route(route, group)
         for route, group in zip(routes, groups)

@@ -102,3 +102,16 @@ def test_bounds(kwargs):
     values = {"load_lb": 1000, **kwargs}
     with pytest.raises(InvalidInput):
         build_corridor_forecast(geometry(), **values)
+
+
+@patch("route_weather.corridor.weather.get_forecasts")
+def test_failed_weather_without_usable_slots_is_provider_failure(fetch):
+    from route_weather.errors import ProviderFailure
+    from route_weather.models import ResultWarning
+
+    fetch.side_effect = lambda points, end: ForecastResult(
+        {point: [] for point in points},
+        [ResultWarning("partial_weather_failure", "failed")],
+    )
+    with pytest.raises(ProviderFailure):
+        build_corridor_forecast(geometry(), 1000)

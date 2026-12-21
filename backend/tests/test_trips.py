@@ -146,3 +146,44 @@ def test_capabilities_match_limits():
     data = Client().get("/api/capabilities/", HTTP_HOST="localhost").json()
     assert data["sampling_intervals_miles"] == [10, 25, 50]
     assert data["limits"]["max_corridor_points"] == 300
+
+
+@patch("route_weather.pipeline.weather.get_forecasts")
+@patch("route_weather.pipeline.routing.get_routes")
+@patch("route_weather.pipeline.geocoding.geocode")
+def test_partial_provider_failure_returns_coverage(geocode, routing, weather):
+    from route_weather.models import RoutingResult, ForecastResult, HourlyWeather
+
+    origin = GeoPoint(41, -87)
+    destination = GeoPoint(41.1, -87)
+    geocode.side_effect = [origin, destination]
+    routing.return_value = RoutingResult(
+        [Route([origin, destination], 10000, 3600)], []
+    )
+
+    def forecasts(points, last):
+        slot = last.replace(minute=0, second=0, microsecond=0)
+        if slot < last:
+            slot += timedelta(hours=1)
+        return ForecastResult(
+            {
+                point: [HourlyWeather(slot, 0, 0, 0)] if index else []
+                for index, point in enumerate(points)
+            },
+            [ResultWarning("partial_weather_failure", "One location failed.")],
+        )
+
+    weather.side_effect = forecasts
+    response = Client().post(
+        "/api/trips/",
+        request_data(),
+        content_type="application/json",
+        HTTP_HOST="localhost",
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["recommended_route_id"] is None
+    assert data["routes"][0]["covered_miles"] > 0
+    assert any(
+        warning["code"] == "partial_weather_failure" for warning in data["warnings"]
+    )

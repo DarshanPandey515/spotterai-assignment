@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from route_weather import config
 from route_weather.budget import check_budget, within_budget
-from route_weather.errors import InvalidInput
+from route_weather.errors import InvalidInput, ProviderFailure
 from route_weather.geometry import EARTH_RADIUS_M, cumulative_distances, haversine_m
 from route_weather.models import GeoPoint, CorridorFrame, CorridorResult, ResultWarning
 from route_weather.providers import weather
@@ -196,6 +196,14 @@ def build_corridor_forecast(
                     )
                 )
         frames.append(CorridorFrame(hour, timestamp, risks))
+    if any(
+        warning.code == "partial_weather_failure"
+        for warning in forecast_result.warnings
+    ) and not any(risk is not None for frame in frames for risk in frame.risks):
+        raise ProviderFailure(
+            "weather_failed",
+            "Weather requests failed and no usable corridor weather remains.",
+        )
     warnings = list(forecast_result.warnings)
     if unavailable:
         warnings.append(

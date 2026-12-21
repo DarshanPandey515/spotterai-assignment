@@ -21,7 +21,10 @@ def exception_handler(exc, context):
         return Response(error_body(exc.code, exc.message, exc.fields), status=status)
     response = drf_exception_handler(exc, context)
     if response is None:
-        return None
+        return Response(
+            error_body("internal_error", "The request could not be completed."),
+            status=500,
+        )
     if isinstance(exc, ValidationError):
         fields = (
             response.data
