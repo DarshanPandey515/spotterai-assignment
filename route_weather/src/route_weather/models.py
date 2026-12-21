@@ -95,3 +95,20 @@ class ForecastResult:
 class TripResult:
     routes: list[RouteAssessment]
     warnings: list[ResultWarning]
+
+
+@dataclass
+class CorridorFrame:
+    hour: int
+    timestamp: datetime
+    risks: list[RiskLevel | None]
+
+
+@dataclass
+class CorridorResult:
+    forecast_start_at: datetime
+    forecast_end_at: datetime
+    grid_spacing_km: float
+    points: list[GeoPoint]
+    frames: list[CorridorFrame]
+    warnings: list[ResultWarning]
