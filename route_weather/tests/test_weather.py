@@ -159,3 +159,29 @@ def test_malformed_columns():
     data["hourly"]["rain"] = []
     with pytest.raises(ValueError):
         weather._parse_forecast(data)
+
+
+def test_concurrent_cache_lookup_eviction_and_clear():
+    from concurrent.futures import ThreadPoolExecutor
+
+    def fetch(url, parameters):
+        return [
+            [payload() for _ in params["latitude"].split(",")] for params in parameters
+        ]
+
+    def lookup(index):
+        point = GeoPoint(index / 100, 2)
+        for attempt in range(10):
+            if attempt % 3 == 0:
+                weather.clear_cache()
+            assert weather.get_forecasts([point], datetime.now(timezone.utc)).forecasts[
+                point
+            ]
+
+    with (
+        patch.object(weather, "get_many_json", fetch),
+        patch.object(weather.config, "WEATHER_CACHE_SIZE", 2),
+    ):
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            list(executor.map(lookup, range(8)))
+        assert len(weather._cache) <= 2
