@@ -1,0 +1,182 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import type { Capabilities, TripRequest } from '../../api/types'
+import type { ApiError } from '../../api/client'
+import { localDateTime } from '../../lib/dates'
+import { validateTrip } from './validation'
+
+const inputClass =
+  'w-full rounded-lg border border-ink/15 bg-paper px-3 py-2.5 text-sm transition-colors hover:border-ink/40 disabled:opacity-50'
+
+export function TripForm({
+  capabilities,
+  blocked,
+  pending,
+  error,
+  onSubmit,
+}: {
+  capabilities: Capabilities | null
+  blocked: boolean
+  pending: boolean
+  error: ApiError | null
+  onSubmit: (input: TripRequest) => void
+}) {
+  const form = useRef<HTMLFormElement>(null)
+  const [values, setValues] = useState(() => ({
+    origin: '',
+    destination: '',
+    departure: localDateTime(new Date(Date.now() + 3600000)),
+    load: '',
+    interval: '25',
+  }))
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
+  const serverErrors = error?.fields ?? {}
+  const fields = { ...serverErrors, ...localErrors }
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+  useEffect(() => {
+    if (error && Object.keys(error.fields).length)
+      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [error])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (blocked || pending) return
+    const result = validateTrip(values, capabilities)
+    setLocalErrors(result.fields)
+    if (result.request) onSubmit(result.request)
+    else
+      window.requestAnimationFrame(() =>
+        form.current
+          ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+          ?.focus(),
+      )
+  }
+
+  const controls = [
+    {
+      name: 'origin',
+      key: 'origin',
+      label: 'Origin',
+      type: 'text',
+      placeholder: 'City or address',
+    },
+    {
+      name: 'destination',
+      key: 'destination',
+      label: 'Destination',
+      type: 'text',
+      placeholder: 'City or address',
+    },
+    {
+      name: 'departure_at',
+      key: 'departure',
+      label: 'Departure',
+      type: 'datetime-local',
+      placeholder: '',
+    },
+    {
+      name: 'load_lb',
+      key: 'load',
+      label: 'Load (lb)',
+      type: 'number',
+      placeholder: 'Enter load weight',
+    },
+  ] as const
+
+  return (
+    <form ref={form} onSubmit={submit} noValidate className="space-y-4">
+      {controls.map((control) => (
+        <div key={control.name}>
+          <label
+            htmlFor={control.name}
+            className="mb-1.5 block text-xs font-medium text-ink/70"
+          >
+            {control.label}
+          </label>
+          <input
+            id={control.name}
+            name={control.name}
+            type={control.type}
+            placeholder={control.placeholder}
+            min={control.type === 'number' ? 0 : undefined}
+            max={
+              control.type === 'number'
+                ? capabilities?.limits.max_load_lb
+                : undefined
+            }
+            step={control.type === 'number' ? 'any' : undefined}
+            value={values[control.key]}
+            onChange={(event) =>
+              setValues({ ...values, [control.key]: event.target.value })
+            }
+            aria-invalid={Boolean(fields[control.name])}
+            aria-describedby={
+              fields[control.name]
+                ? `${control.name}-error`
+                : control.name === 'departure_at'
+                  ? 'departure-zone'
+                  : undefined
+            }
+            className={inputClass}
+          />
+          {fields[control.name] && (
+            <p
+              id={`${control.name}-error`}
+              className="mt-1 text-xs font-medium"
+            >
+              {Array.isArray(fields[control.name])
+                ? (fields[control.name] as string[]).join(' ')
+                : fields[control.name]}
+            </p>
+          )}
+          {control.name === 'departure_at' && (
+            <p id="departure-zone" className="mt-1 text-xs text-ink/55">
+              {timezone}
+            </p>
+          )}
+        </div>
+      ))}
+      <div>
+        <label
+          htmlFor="interval_miles"
+          className="mb-1.5 block text-xs font-medium text-ink/70"
+        >
+          Weather sampling
+        </label>
+        <select
+          id="interval_miles"
+          className={inputClass}
+          value={values.interval}
+          onChange={(event) =>
+            setValues({ ...values, interval: event.target.value })
+          }
+          aria-invalid={Boolean(fields.interval_miles)}
+          aria-describedby={
+            fields.interval_miles ? 'interval-error' : undefined
+          }
+        >
+          {(capabilities?.sampling_intervals_miles ?? [10, 25, 50]).map(
+            (interval) => (
+              <option key={interval} value={interval}>
+                Every {interval} miles
+              </option>
+            ),
+          )}
+        </select>
+        {fields.interval_miles && (
+          <p id="interval-error" className="mt-1 text-xs">
+            {fields.interval_miles}
+          </p>
+        )}
+      </div>
+      <button
+        type="submit"
+        disabled={blocked || pending}
+        className="w-full rounded-lg bg-ink px-4 py-3 text-sm font-medium text-paper transition-opacity hover:opacity-80"
+      >
+        {pending ? 'Comparing routes…' : 'Compare routes'}
+      </button>
+    </form>
+  )
+}

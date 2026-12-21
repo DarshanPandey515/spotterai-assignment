@@ -25,7 +25,7 @@ Set `MAPBOX_ACCESS_TOKEN` in `.env`. Public Open-Meteo access requires no key. N
 | POST | `/api/trips/` | Ranked routes, geometry, checkpoints, coverage, recommendation, warnings |
 | POST | `/api/corridor/` | Selected-route corridor points and 49 hourly risk frames |
 
-All endpoints are synchronous. There are no accounts, sessions, saved trips, background jobs, or polling. Gzip is negotiated with `Accept-Encoding: gzip`.
+All endpoints are synchronous. There are no accounts, sessions, saved trips, background jobs, or polling.
 
 ### Trip request
 
@@ -155,3 +155,18 @@ Provider checks: no Mapbox 429s were observed, and there is no retry loop. Weath
 Set `ROUTE_WEATHER_LOG_LEVEL=DEBUG` to emit correlated stage timings for geocode, routing, route probes, route comparisons, weather fetch, and risk/ranking, with wall time, thread CPU time, and outcome. Provider events record host, status, elapsed time, and location count; cache events record hits, owned misses, and shared misses. Logs omit URL paths, coordinates, query parameters, and credentials. The default level is WARNING.
 
 Regression coverage compares optimized overlap to the original exhaustive calculation, including proximity boundaries, dateline and polar cases; verifies over 100-fold fewer precise-distance calls on dense routes; and checks four-way weather sharing, partial/total failures, key cleanup, deadline isolation, unlocked network I/O, and sanitized diagnostic logs. Existing Gunicorn tests continue to exercise successful concurrent requests and the 25-second deadline.
+
+
+## Frontend development
+
+Use Node.js 22.12+ (or a supported newer release). In a second terminal:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Keep Django running on `127.0.0.1:8000`. Vite proxies `/api/*` and `/health/*` locally. `VITE_API_BASE_URL` defaults to `""`; production sets it to the Railway origin unless Vercel rewrites `/api/*` and `/health/*` to Railway (Option A). This is configuration only; deployment remains a later phase. Copy `frontend/.env.example` when overriding configuration. Never put provider secrets in `VITE_` variables because they are public build-time values.
+
+MapLibre GL JS is constrained to major 5 and the exact installed version is in `frontend/package-lock.json`. The default basemap is Carto Positron; `VITE_MAP_STYLE_URL` overrides its style URL.
