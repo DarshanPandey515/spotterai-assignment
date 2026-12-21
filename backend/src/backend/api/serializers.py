@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 
 from rest_framework import serializers
 
+from backend.api.geometry import simplify
+
 from route_weather import config
 from route_weather.budget import check_budget
 
@@ -90,6 +92,9 @@ def serialize_trip(result):
             }
             for checkpoint in assessment.checkpoints
         ]
+        coordinates, _ = simplify(
+            [[point.lon, point.lat] for point in assessment.route.geometry]
+        )
         routes.append(
             {
                 "id": index,
@@ -105,9 +110,7 @@ def serialize_trip(result):
                 "is_recommended": assessment.is_recommended,
                 "geometry": {
                     "type": "LineString",
-                    "coordinates": [
-                        [point.lon, point.lat] for point in assessment.route.geometry
-                    ],
+                    "coordinates": coordinates,
                 },
                 "checkpoints": checkpoints,
             }
