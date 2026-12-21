@@ -33,7 +33,7 @@ export function validateTrip(
     !values.load.trim() ||
     !Number.isFinite(load) ||
     load < 0 ||
-    (capabilities && load > capabilities.limits.max_load_lb)
+    (capabilities && capabilities.limits.max_load_lb < load)
   )
     fields.load_lb = 'Enter a load within the allowed range.'
   const interval = Number(values.interval)

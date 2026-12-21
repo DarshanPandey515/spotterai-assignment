@@ -160,7 +160,9 @@ export default function RouteMap({ ref, ...props }: Props) {
       role="region"
       aria-label="Route map"
     >
-      <div ref={container} className="absolute inset-0" />
+      <div className="absolute inset-0">
+        <div ref={container} className="h-full w-full" />
+      </div>
       <div className="pointer-events-none absolute top-4 left-4 rounded-lg border border-ink/10 bg-paper/95 px-3 py-2 text-xs text-ink/70">
         {props.routes.length
           ? `${props.routes.length} routes · select a line to inspect`

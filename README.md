@@ -1,6 +1,6 @@
-# SpotterAI backend
+# SpotterAI
 
-Stateless Django REST API for weather-aware truck-route comparison. Routing and weather logic lives in the independent `route_weather` package. Frontend, final engine-policy changes, and deployment are separate phases.
+Weather-aware truck-route comparison with a React frontend and a stateless Django REST API. Routing and weather logic lives in the independent `route_weather` package.
 
 ## Setup
 
@@ -128,7 +128,7 @@ RUN_SERVER_TESTS=1 uv run --all-packages pytest backend/tests/test_server_concur
 
 The normal suite mocks providers. The opt-in server suite starts local mock providers and a real Gunicorn process with one worker/four threads. Two normal requests finish together; staged slow-provider requests return 504 at the 25-second deadline with a one-second allowance for local transport/cleanup. No external API quota is used by these tests.
 
-Live checks: Mapbox/Open-Meteo trip returned three fully covered Chicago–Denver routes in 17.47 seconds. After response simplification, the full Chicago–Denver corridor returned 65 points and 49 frames. Curl measured trip JSON at 72,462 bytes before gzip and 19,700 bytes transferred with gzip; corridor JSON measured 26,373 / 2,419 bytes. The earlier concurrent 504s were diagnosed and fixed as described below. The original Chicago–Denver geometry has 10,392 coordinates; response simplification now allows it to fit the corridor input cap without changing engine calculations. No frontend or deployment work is included.
+Live checks: Mapbox/Open-Meteo trip returned three fully covered Chicago–Denver routes in 17.47 seconds. After response simplification, the full Chicago–Denver corridor returned 65 points and 49 frames. Curl measured trip JSON at 72,462 bytes before gzip and 19,700 bytes transferred with gzip; corridor JSON measured 26,373 / 2,419 bytes. The earlier concurrent 504s were diagnosed and fixed as described below. The original Chicago–Denver geometry has 10,392 coordinates; response simplification now allows it to fit the corridor input cap without changing engine calculations. Those measurements cover the backend only.
 
 
 ### Concurrent trip diagnosis
@@ -170,3 +170,23 @@ npm run dev
 Keep Django running on `127.0.0.1:8000`. Vite proxies `/api/*` and `/health/*` locally. `VITE_API_BASE_URL` defaults to `""`; production sets it to the Railway origin unless Vercel rewrites `/api/*` and `/health/*` to Railway (Option A). This is configuration only; deployment remains a later phase. Copy `frontend/.env.example` when overriding configuration. Never put provider secrets in `VITE_` variables because they are public build-time values.
 
 MapLibre GL JS is constrained to major 5 and the exact installed version is in `frontend/package-lock.json`. The default basemap is Carto Positron; `VITE_MAP_STYLE_URL` overrides its style URL.
+
+
+The trip response renders routes and checkpoint ETAs before the selected route’s separate corridor request completes. All 49 forecast frames load together. The 0–48 hour slider updates the map locally without another request and does not change checkpoint ETAs or move the camera. Hollow samples mark unavailable weather rather than low risk. Returning to an already loaded route in the same trip reuses its forecast.
+
+### Frontend checks
+
+From `frontend/`:
+
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+If Chromium is already installed, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable instead. The Playwright suite serves the build with mocked API and basemap responses and covers map route selection, corridor reuse, and keyboard/drag slider behavior with 300 points and 49 frames. To smoke-test the live app, start Django and Vite, compare Chicago to Denver, click an alternate route on the map, and move the forecast slider from 0 to 48 in the browser. The forecast changes without additional API requests. Missing weather is shown as hollow points when the response contains it.
+
+Local smoke check: Chicago to Denver returned three routes without warnings and 65 corridor points across 49 frames. Selecting an alternate route refreshed its corridor; moving the slider to +48h made no extra API requests. In one headless Chromium run with mocked responses, a drag across a 300-point forecast recorded 58 animation-frame intervals (16.7 ms median, 33.3 ms max). This is a local frame-pacing sample, not a production benchmark.
