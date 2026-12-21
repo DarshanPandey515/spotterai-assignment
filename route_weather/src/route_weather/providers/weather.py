@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from route_weather import config
-from route_weather.models import GeoPoint, HourlyWeather
+from route_weather.models import GeoPoint, HourlyWeather, ForecastResult, ResultWarning
+from route_weather.errors import ProviderFailure, RequestTimeout
 
 MAX_FORECAST_DAYS = 16
 HOURLY_FIELDS = ("wind_speed_10m", "rain", "showers", "snowfall")
@@ -73,9 +74,7 @@ def _cache_key(point: GeoPoint, days: int, today) -> tuple:
     return (point, days, today, config.OPEN_METEO_BASE_URL, HOURLY_FIELDS)
 
 
-def get_forecasts(
-    points: list[GeoPoint], last_eta: datetime
-) -> dict[GeoPoint, list[HourlyWeather]]:
+def get_forecasts(points: list[GeoPoint], last_eta: datetime) -> ForecastResult:
     now = datetime.now(timezone.utc)
     last_slot = last_eta.astimezone(timezone.utc).replace(
         minute=0, second=0, microsecond=0
@@ -84,6 +83,7 @@ def get_forecasts(
         last_slot += timedelta(hours=1)
     days = max(1, min(MAX_FORECAST_DAYS, (last_slot.date() - now.date()).days + 1))
     results = {}
+    failures = []
     missing = []
     for key, (expires, _) in list(_cache.items()):
         if expires <= time.monotonic():
@@ -127,7 +127,8 @@ def get_forecasts(
                 TypeError,
                 AttributeError,
                 OverflowError,
-            ):
+            ) as error:
+                failures.append(error)
                 for point in batch:
                     results[point] = []
                 continue
@@ -142,7 +143,19 @@ def get_forecasts(
                     _cache.move_to_end(key)
                     while len(_cache) > config.WEATHER_CACHE_SIZE:
                         _cache.popitem(last=False)
-    return results
+    if failures and not any(results.values()):
+        if all(isinstance(error, httpx.TimeoutException) for error in failures):
+            raise RequestTimeout("weather_timeout", "Weather provider timed out.")
+        raise ProviderFailure("weather_failed", "Weather provider failed.")
+    result_warnings = []
+    if failures:
+        result_warnings.append(
+            ResultWarning(
+                "partial_weather_failure",
+                "Some weather requests failed; coverage is incomplete.",
+            )
+        )
+    return ForecastResult(results, result_warnings)
 
 
 def weather_at(forecast: list[HourlyWeather], eta: datetime) -> HourlyWeather | None:

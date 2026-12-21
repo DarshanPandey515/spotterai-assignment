@@ -13,6 +13,9 @@ def route(offset=0, distance=100000):
     )
 
 
+from route_weather.errors import ProviderFailure
+
+
 class RoutingTests(unittest.TestCase):
     def test_geometry_duplicates_and_distinct_paths(self):
         self.assertFalse(routing._distinct(route(), [route()]))
@@ -21,7 +24,7 @@ class RoutingTests(unittest.TestCase):
     @patch.object(routing, "_request_routes")
     def test_primary_failure_propagates(self, request):
         request.side_effect = httpx.ConnectError("offline")
-        with self.assertRaises(httpx.ConnectError):
+        with self.assertRaises(ProviderFailure):
             routing.get_routes(GeoPoint(0, 0), GeoPoint(0, 1))
 
     @patch.object(routing, "_request_routes")
@@ -36,9 +39,9 @@ class RoutingTests(unittest.TestCase):
                     "failed", request=response.request, response=response
                 ),
             ]
-            with self.assertWarns(RuntimeWarning):
-                result = routing.get_routes(GeoPoint(0, 0), GeoPoint(0, 1))
-            self.assertEqual(len(result), 1)
+            result = routing.get_routes(GeoPoint(0, 0), GeoPoint(0, 1))
+            self.assertEqual(result.warnings[0].code, "route_probe_failed")
+            self.assertEqual(len(result.routes), 1)
 
     @patch.object(routing, "_request_routes")
     def test_budget_and_detour_rejection(self, request):
@@ -46,13 +49,15 @@ class RoutingTests(unittest.TestCase):
             [route(0.2, 200000)]
         ] * routing.config.ROUTE_PROBE_BUDGET
         result = routing.get_routes(GeoPoint(0, 0), GeoPoint(0, 1))
-        self.assertEqual(len(result), 1)
+        self.assertEqual(len(result.routes), 1)
         self.assertEqual(request.call_count, 1 + routing.config.ROUTE_PROBE_BUDGET)
 
     @patch.object(routing, "_request_routes")
     def test_stops_at_three(self, request):
         request.return_value = [route(), route(0.1), route(-0.1)]
-        self.assertEqual(len(routing.get_routes(GeoPoint(0, 0), GeoPoint(0, 1))), 3)
+        self.assertEqual(
+            len(routing.get_routes(GeoPoint(0, 0), GeoPoint(0, 1)).routes), 3
+        )
         self.assertEqual(request.call_count, 1)
 
     def test_invalid_coordinates(self):

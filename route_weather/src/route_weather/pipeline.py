@@ -8,7 +8,8 @@ from route_weather.geometry import (
 from route_weather.models import (
     Checkpoint,
     Route,
-    RouteAssessment,
+    TripResult,
+    ResultWarning,
 )
 from route_weather import recommendation, risk
 from route_weather.providers import geocoding, routing, weather
@@ -41,13 +42,13 @@ def _prepare_checkpoints(
     ]
 
 
-def run(
+def assess_trip(
     origin_query: str,
     destination_query: str,
     departure: datetime,
     load_lb: float,
     interval_miles: float = 25.0,
-) -> list[RouteAssessment]:
+) -> TripResult:
 
     if not math.isfinite(interval_miles) or interval_miles <= 0:
         raise ValueError("Sampling interval must be finite and positive")
@@ -68,7 +69,9 @@ def run(
 
     origin = geocoding.geocode(origin_query)
     destination = geocoding.geocode(destination_query)
-    routes = routing.get_routes(origin, destination, count=3)
+    routing_result = routing.get_routes(origin, destination, count=3)
+    routes = routing_result.routes
+    result_warnings = list(routing_result.warnings)
 
     if not routes:
         raise ValueError("No routes returned by routing service")
@@ -77,10 +80,19 @@ def run(
         _prepare_checkpoints(route, departure, interval_miles) for route in routes
     ]
     checkpoints = [checkpoint for group in groups for checkpoint in group]
-    forecasts = weather.get_forecasts(
+    forecast_result = weather.get_forecasts(
         [checkpoint.point for checkpoint in checkpoints],
         max(checkpoint.eta for checkpoint in checkpoints),
     )
+    forecasts = forecast_result.forecasts
+    result_warnings.extend(forecast_result.warnings)
+    if len(routes) < 3:
+        result_warnings.append(
+            ResultWarning(
+                "route_shortfall",
+                f"{len(routes)} distinct routes found; no additional suitable route found.",
+            )
+        )
     for checkpoint in checkpoints:
         observed = weather.weather_at(forecasts[checkpoint.point], checkpoint.eta)
         if observed is not None:
@@ -94,4 +106,11 @@ def run(
         recommendation.assess_route(route, group)
         for route, group in zip(routes, groups)
     ]
-    return recommendation.recommend(assessments)
+    if any(checkpoint.risk is None for checkpoint in checkpoints):
+        result_warnings.append(
+            ResultWarning(
+                "weather_unavailable",
+                "Weather is unavailable at some checkpoint arrival times.",
+            )
+        )
+    return TripResult(recommendation.recommend(assessments), result_warnings)

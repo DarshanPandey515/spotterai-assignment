@@ -71,3 +71,27 @@ class RouteAssessment:
         return bool(self.checkpoints) and all(
             checkpoint.risk is not None for checkpoint in self.checkpoints
         )
+
+
+@dataclass(frozen=True)
+class ResultWarning:
+    code: str
+    message: str
+
+
+@dataclass
+class RoutingResult:
+    routes: list[Route]
+    warnings: list[ResultWarning]
+
+
+@dataclass
+class ForecastResult:
+    forecasts: dict[GeoPoint, list[HourlyWeather]]
+    warnings: list[ResultWarning]
+
+
+@dataclass
+class TripResult:
+    routes: list[RouteAssessment]
+    warnings: list[ResultWarning]

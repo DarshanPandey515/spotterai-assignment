@@ -1,5 +1,4 @@
 import math
-import warnings
 
 import httpx
 
@@ -10,7 +9,8 @@ from route_weather.geometry import (
     cumulative_distances,
     haversine_m,
 )
-from route_weather.models import GeoPoint, Route
+from route_weather.models import GeoPoint, Route, RoutingResult, ResultWarning
+from route_weather.errors import ProviderFailure, RequestTimeout
 
 
 def _request_routes(points: list[GeoPoint]) -> list[Route]:
@@ -169,18 +169,28 @@ def _has_backtracking(route: Route) -> bool:
     )
 
 
-def get_routes(origin: GeoPoint, destination: GeoPoint, count: int = 3) -> list[Route]:
+def get_routes(
+    origin: GeoPoint, destination: GeoPoint, count: int = 3
+) -> RoutingResult:
     if not _valid_point(origin) or not _valid_point(destination) or count < 1:
         raise ValueError("Invalid routing coordinates or route count")
-    initial = _request_routes([origin, destination])
+    try:
+        initial = _request_routes([origin, destination])
+    except httpx.TimeoutException:
+        raise RequestTimeout(
+            "provider_timeout", "Routing provider timed out."
+        ) from None
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        raise ProviderFailure("routing_failed", "Routing provider failed.") from None
+    result_warnings = []
     accepted = []
     for route in initial:
         if _distinct(route, accepted):
             accepted.append(route)
         if len(accepted) >= count:
-            return accepted[:count]
+            return RoutingResult(accepted[:count], result_warnings)
     if not accepted:
-        return []
+        return RoutingResult([], result_warnings)
     primary = accepted[0]
     try:
         for waypoint in _waypoints(primary):
@@ -194,11 +204,12 @@ def get_routes(origin: GeoPoint, destination: GeoPoint, count: int = 3) -> list[
                     continue
                 accepted.append(candidate)
                 if len(accepted) >= count:
-                    return accepted
+                    return RoutingResult(accepted, result_warnings)
     except (httpx.HTTPError, ValueError, TypeError, KeyError):
-        warnings.warn(
-            "Additional route search failed; using accepted routes",
-            RuntimeWarning,
-            stacklevel=2,
+        result_warnings.append(
+            ResultWarning(
+                "route_probe_failed",
+                "Additional route search failed; using accepted routes.",
+            )
         )
-    return accepted
+    return RoutingResult(accepted, result_warnings)

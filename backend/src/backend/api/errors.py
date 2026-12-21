@@ -12,10 +12,19 @@ def exception_handler(exc, context):
     if response is None:
         return None
     if isinstance(exc, ValidationError):
-        fields = response.data if isinstance(response.data, dict) else {"non_field_errors": response.data}
-        response.data = error_body("invalid_input", "The request contains invalid values.", fields)
+        fields = (
+            response.data
+            if isinstance(response.data, dict)
+            else {"non_field_errors": response.data}
+        )
+        response.data = error_body(
+            "invalid_input", "The request contains invalid values.", fields
+        )
     else:
-        response.data = error_body(getattr(exc, "default_code", "request_error"), str(response.data.get("detail", "Request failed.")))
+        response.data = error_body(
+            getattr(exc, "default_code", "request_error"),
+            str(response.data.get("detail", "Request failed.")),
+        )
     return response
 
 
@@ -28,4 +37,6 @@ def not_found(request, exception):
 
 
 def server_error(request):
-    return JsonResponse(error_body("internal_error", "The request could not be completed."), status=500)
+    return JsonResponse(
+        error_body("internal_error", "The request could not be completed."), status=500
+    )

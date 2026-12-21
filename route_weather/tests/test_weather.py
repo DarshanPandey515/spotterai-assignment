@@ -69,7 +69,7 @@ class WeatherTests(unittest.TestCase):
         with patch.object(weather.config, "WEATHER_BATCH_SIZE", 1):
             with patch.object(weather.time, "monotonic", return_value=0):
                 result = weather.get_forecasts(points, datetime.now(timezone.utc))
-                self.assertEqual(len(result), 2)
+                self.assertEqual(len(result.forecasts), 2)
                 self.assertEqual(client.get.call_count, 2)
                 weather.get_forecasts(points, datetime.now(timezone.utc))
                 self.assertEqual(client.get.call_count, 2)
@@ -82,9 +82,8 @@ class WeatherTests(unittest.TestCase):
         client = client_type.return_value.__enter__.return_value
         client.get.side_effect = httpx.ConnectError("offline")
         point = GeoPoint(1, 2)
-        self.assertEqual(
-            weather.get_forecasts([point], datetime.now(timezone.utc))[point], []
-        )
+        with self.assertRaises(weather.ProviderFailure):
+            weather.get_forecasts([point], datetime.now(timezone.utc))
         self.assertFalse(weather._cache)
 
     @patch("route_weather.providers.weather.httpx.Client")
@@ -92,14 +91,8 @@ class WeatherTests(unittest.TestCase):
         client = client_type.return_value.__enter__.return_value
         client.get.return_value.json.return_value = [payload()]
         points = [GeoPoint(1, 2), GeoPoint(3, 4)]
-        self.assertTrue(
-            all(
-                not items
-                for items in weather.get_forecasts(
-                    points, datetime.now(timezone.utc)
-                ).values()
-            )
-        )
+        with self.assertRaises(weather.ProviderFailure):
+            weather.get_forecasts(points, datetime.now(timezone.utc))
         self.assertFalse(weather._cache)
 
 
@@ -127,7 +120,7 @@ class ForecastWindowTests(unittest.TestCase):
                 [GeoPoint(1, 2), GeoPoint(3, 4)],
                 datetime.now(timezone.utc) + timedelta(days=30),
             )
-        self.assertEqual(len(result), 2)
+        self.assertEqual(len(result.forecasts), 2)
         self.assertEqual(len(weather._cache), 1)
         self.assertEqual(client.get.call_args.kwargs["params"]["forecast_days"], 16)
 
