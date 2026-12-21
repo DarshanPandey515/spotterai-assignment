@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { RouteList } from '../features/routes/RouteList'
+import { Checkpoints } from '../features/routes/CheckpointDetails'
 import { ConnectionStatus } from '../components/ConnectionStatus'
 import { useConnection } from '../features/connection/useConnection'
 import { TripForm } from '../features/trip/TripForm'
@@ -6,6 +9,35 @@ import { useTrip } from '../features/trip/useTrip'
 export default function App() {
   const connection = useConnection()
   const trip = useTrip()
+  const [selection, setSelection] = useState<{
+    generation: number
+    routeId: number
+  } | null>(null)
+  const [checkpoint, setCheckpoint] = useState<{
+    generation: number
+    routeId: number
+    index: number
+  } | null>(null)
+  const assessment = trip.assessment
+  const selectedId =
+    selection?.generation === assessment?.generation
+      ? (selection?.routeId ?? null)
+      : (assessment?.result.recommended_route_id ??
+        assessment?.result.routes[0]?.id ??
+        null)
+  const selectedRoute = assessment?.result.routes.find(
+    (route) => route.id === selectedId,
+  )
+  const selectedCheckpoint =
+    checkpoint?.generation === assessment?.generation &&
+    checkpoint?.routeId === selectedId
+      ? (checkpoint?.index ?? null)
+      : null
+  const selectRoute = (id: number) => {
+    if (assessment)
+      setSelection({ generation: assessment.generation, routeId: id })
+    setCheckpoint(null)
+  }
   const blocked =
     connection.status === 'checking' || connection.status === 'waking'
   return (
@@ -55,9 +87,33 @@ export default function App() {
               </p>
             </div>
           )}
+          {assessment && (
+            <RouteList
+              result={assessment.result}
+              selectedId={selectedId}
+              onSelect={selectRoute}
+              previous={trip.pending || Boolean(trip.error)}
+            />
+          )}
         </aside>
         <section aria-label="Trip results" className="p-8">
-          <p className="text-sm text-ink/55">Enter a trip to compare routes.</p>
+          {selectedRoute ? (
+            <Checkpoints
+              route={selectedRoute}
+              selected={selectedCheckpoint}
+              onSelect={(index) =>
+                setCheckpoint({
+                  generation: assessment!.generation,
+                  routeId: selectedRoute.id,
+                  index,
+                })
+              }
+            />
+          ) : (
+            <p className="text-sm text-ink/55">
+              Enter a trip to compare routes.
+            </p>
+          )}
         </section>
       </main>
     </div>
