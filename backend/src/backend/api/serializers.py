@@ -117,3 +117,39 @@ def serialize_trip(result):
         "recommended_route_id": recommended_id,
         "warnings": serialize_warnings(result.warnings),
     }
+
+
+class CorridorRequestSerializer(serializers.Serializer):
+    geometry = serializers.JSONField()
+    load_lb = FiniteFloatField(min_value=0, max_value=config.MAX_LOAD_LB)
+    offset_km = FiniteFloatField(
+        min_value=0,
+        max_value=config.CORRIDOR_MAX_OFFSET_KM,
+        default=config.CORRIDOR_DEFAULT_OFFSET_KM,
+    )
+    spacing_km = FiniteFloatField(
+        min_value=config.CORRIDOR_MIN_SPACING_KM,
+        max_value=config.CORRIDOR_MAX_SPACING_KM,
+        default=config.CORRIDOR_DEFAULT_SPACING_KM,
+    )
+
+
+def serialize_corridor(result):
+    return {
+        "forecast_start_at": utc_timestamp(result.forecast_start_at),
+        "forecast_end_at": utc_timestamp(result.forecast_end_at),
+        "grid_spacing_km": result.grid_spacing_km,
+        "points": [
+            {"id": index, "location": [point.lon, point.lat]}
+            for index, point in enumerate(result.points)
+        ],
+        "frames": [
+            {
+                "hour": frame.hour,
+                "timestamp": utc_timestamp(frame.timestamp),
+                "risks": [risk_code(risk) for risk in frame.risks],
+            }
+            for frame in result.frames
+        ],
+        "warnings": serialize_warnings(result.warnings),
+    }

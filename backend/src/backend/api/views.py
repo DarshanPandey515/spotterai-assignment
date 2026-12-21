@@ -1,10 +1,15 @@
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from route_weather import assess_trip, config
+from route_weather import assess_trip, build_corridor_forecast, config
 from route_weather.budget import request_scope
 from route_weather.models import RiskLevel
-from backend.api.serializers import TripRequestSerializer, serialize_trip
+from backend.api.serializers import (
+    TripRequestSerializer,
+    serialize_trip,
+    CorridorRequestSerializer,
+    serialize_corridor,
+)
 
 
 @api_view(["GET"])
@@ -66,3 +71,12 @@ def capabilities(request):
             },
         }
     )
+
+
+@api_view(["POST"])
+def corridor(request):
+    with request_scope():
+        serializer = CorridorRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = build_corridor_forecast(**serializer.validated_data)
+        return Response(serialize_corridor(result))
