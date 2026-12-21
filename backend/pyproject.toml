@@ -2,7 +2,13 @@
 name = "backend"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["route-weather"]
+dependencies = [
+    "django>=6.1.4",
+    "django-cors-headers>=4.9.0",
+    "djangorestframework>=3.18.3",
+    "gunicorn>=27.0.1",
+    "route-weather",
+]
 
 [tool.uv.sources]
 route-weather = { workspace = true }
