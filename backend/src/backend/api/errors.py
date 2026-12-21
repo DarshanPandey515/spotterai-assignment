@@ -1,5 +1,7 @@
 from django.http import JsonResponse
 from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from route_weather.errors import InvalidInput, ProviderFailure, RequestTimeout
 from rest_framework.views import exception_handler as drf_exception_handler
 
 
@@ -8,6 +10,15 @@ def error_body(code, message, fields=None):
 
 
 def exception_handler(exc, context):
+    if isinstance(exc, (InvalidInput, ProviderFailure, RequestTimeout)):
+        status = (
+            400
+            if isinstance(exc, InvalidInput)
+            else 504
+            if isinstance(exc, RequestTimeout)
+            else 502
+        )
+        return Response(error_body(exc.code, exc.message, exc.fields), status=status)
     response = drf_exception_handler(exc, context)
     if response is None:
         return None
