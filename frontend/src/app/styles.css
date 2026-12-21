@@ -1,0 +1,37 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-paper: #fafafa;
+  --color-ink: #0a0a0a;
+  --color-mute: #737373;
+  --color-amber: #a16207;
+  --font-sans: Arial, Helvetica, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply m-0 bg-paper font-sans text-ink antialiased;
+  }
+
+  button,
+  input,
+  select,
+  summary,
+  a {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink;
+  }
+
+  button,
+  summary {
+    @apply cursor-pointer;
+  }
+
+  button:disabled {
+    @apply cursor-not-allowed opacity-45;
+  }
+
+  input,
+  select {
+    @apply min-w-0;
+  }
+}
