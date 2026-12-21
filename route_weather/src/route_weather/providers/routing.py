@@ -1,8 +1,10 @@
+import heapq
 import math
 
 import httpx
 
 from route_weather import config
+from route_weather.timing import stage
 from route_weather.budget import check_budget, remaining_seconds
 from route_weather.providers.http import get_json
 from route_weather.geometry import (
@@ -100,25 +102,61 @@ def _overlap(first: Route, second: Route) -> float:
     tolerance = min(
         config.ROUTE_PROXIMITY_M, first.distance_m * config.ROUTE_OFFSET_RATIO / 2
     )
-    weights = [
-        0.5 if index in (0, len(samples) - 1) else 1 for index in range(len(samples))
-    ]
-    shared = sum(
-        weight
-        for point, weight in zip(samples, weights)
-        if min(
-            _segment_distance(point, start, end)
-            for start, end in zip(second.geometry, second.geometry[1:])
-        )
-        <= tolerance
+    latitude_padding = math.degrees(tolerance / EARTH_RADIUS_M)
+    segments = sorted(
+        (
+            (min(start.lat, end.lat), max(start.lat, end.lat), index, start, end)
+            for index, (start, end) in enumerate(
+                zip(second.geometry, second.geometry[1:])
+            )
+        ),
+        key=lambda segment: segment[0],
     )
-    return shared / sum(weights)
+    weighted_samples = sorted(
+        (
+            (point, 0.5 if index in (0, len(samples) - 1) else 1)
+            for index, point in enumerate(samples)
+        ),
+        key=lambda sample: sample[0].lat,
+    )
+    active = {}
+    expires = []
+    next_segment = 0
+    shared = 0.0
+    for point, weight in weighted_samples:
+        check_budget()
+        while (
+            next_segment < len(segments)
+            and segments[next_segment][0] <= point.lat + latitude_padding
+        ):
+            _, upper, index, start, end = segments[next_segment]
+            active[index] = (start, end)
+            heapq.heappush(expires, (upper, index))
+            next_segment += 1
+        while expires and expires[0][0] < point.lat - latitude_padding:
+            _, index = heapq.heappop(expires)
+            del active[index]
+        longitude_scale = EARTH_RADIUS_M * math.cos(math.radians(point.lat))
+        for start, end in active.values():
+            check_budget()
+            x1 = (
+                math.radians((start.lon - point.lon + 180) % 360 - 180)
+                * longitude_scale
+            )
+            x2 = math.radians((end.lon - point.lon + 180) % 360 - 180) * longitude_scale
+            if min(x1, x2) > tolerance or max(x1, x2) < -tolerance:
+                continue
+            if _segment_distance(point, start, end) <= tolerance:
+                shared += weight
+                break
+    return shared / sum(weight for _, weight in weighted_samples)
 
 
+@stage("route_comparison")
 def _distinct(candidate: Route, accepted: list[Route]) -> bool:
     return all(
-        min(_overlap(candidate, existing), _overlap(existing, candidate))
-        < config.ROUTE_OVERLAP_THRESHOLD
+        _overlap(candidate, existing) < config.ROUTE_OVERLAP_THRESHOLD
+        or _overlap(existing, candidate) < config.ROUTE_OVERLAP_THRESHOLD
         for existing in accepted
     )
 
@@ -195,39 +233,42 @@ def get_routes(
     if not accepted:
         return RoutingResult([], result_warnings)
     primary = accepted[0]
-    try:
-        for waypoint in _waypoints(primary):
-            if remaining_seconds() < config.PROVIDER_TIMEOUT_SECONDS:
-                result_warnings.append(
-                    ResultWarning(
-                        "route_probe_budget",
-                        "Optional discovery stopped to preserve time for weather.",
+    with stage("route_probes"):
+        try:
+            for waypoint in _waypoints(primary):
+                if remaining_seconds() < config.PROVIDER_TIMEOUT_SECONDS:
+                    result_warnings.append(
+                        ResultWarning(
+                            "route_probe_budget",
+                            "Optional discovery stopped to preserve time for weather.",
+                        )
                     )
+                    break
+                candidates = _request_routes([origin, waypoint, destination])
+                for candidate in candidates:
+                    if candidate.distance_m > primary.distance_m * (
+                        1 + config.ROUTE_MAX_DETOUR
+                    ):
+                        continue
+                    if _has_backtracking(candidate) or not _distinct(
+                        candidate, accepted
+                    ):
+                        continue
+                    accepted.append(candidate)
+                    if len(accepted) >= count:
+                        return RoutingResult(accepted, result_warnings)
+        except (
+            httpx.HTTPError,
+            ProviderFailure,
+            RequestTimeout,
+            ValueError,
+            TypeError,
+            KeyError,
+        ):
+            result_warnings.append(
+                ResultWarning(
+                    "route_probe_failed",
+                    "Additional route search failed; using accepted routes.",
                 )
-                break
-            candidates = _request_routes([origin, waypoint, destination])
-            for candidate in candidates:
-                if candidate.distance_m > primary.distance_m * (
-                    1 + config.ROUTE_MAX_DETOUR
-                ):
-                    continue
-                if _has_backtracking(candidate) or not _distinct(candidate, accepted):
-                    continue
-                accepted.append(candidate)
-                if len(accepted) >= count:
-                    return RoutingResult(accepted, result_warnings)
-    except (
-        httpx.HTTPError,
-        ProviderFailure,
-        RequestTimeout,
-        ValueError,
-        TypeError,
-        KeyError,
-    ):
-        result_warnings.append(
-            ResultWarning(
-                "route_probe_failed",
-                "Additional route search failed; using accepted routes.",
             )
-        )
     return RoutingResult(accepted, result_warnings)

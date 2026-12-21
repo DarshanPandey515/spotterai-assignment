@@ -112,7 +112,7 @@ ETAs scale with distance and end at the provider's duration. They do not include
 
 The API waits synchronously. Internally, cancellable HTTP I/O enforces provider deadlines and batches weather locations, rather than making one request per point. Optional probes stop when time is needed for weather. CPU loops check the deadline; response cleanup and transmission can add small overhead. No automatic provider retries or abandoned request threads.
 
-The cache is best-effort and process-local. Lookup/update/eviction/clear are locked briefly; network calls occur outside the lock. One worker with four threads shares that cache; separate workers do not. Concurrent cache misses may make duplicate requests. `route_weather.clear_cache()` supports test isolation.
+The cache is best-effort and process-local. Lookup/update/eviction/clear are locked briefly; network calls occur outside the lock. One worker with four threads shares that cache; separate workers do not. Concurrent misses for the same location/window key share one in-flight fetch. Waiting happens outside the cache lock and respects each request deadline. Failed fetches release their keys so later requests can try again; no automatic retries are added. `route_weather.clear_cache()` clears completed entries for test isolation without cancelling active fetches.
 
 Weather attribution: [Open-Meteo](https://open-meteo.com/) and its data providers under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The public API is noncommercial; review [terms](https://open-meteo.com/en/terms) before use. Returned unit metadata controls conversions. Rain includes showers, snowfall uses snow-depth units, and missing slots are not interpolated. Provider availability and longer-range forecast accuracy remain limitations.
 
@@ -128,4 +128,30 @@ RUN_SERVER_TESTS=1 uv run --all-packages pytest backend/tests/test_server_concur
 
 The normal suite mocks providers. The opt-in server suite starts local mock providers and a real Gunicorn process with one worker/four threads. Two normal requests finish together; staged slow-provider requests return 504 at the 25-second deadline with a one-second allowance for local transport/cleanup. No external API quota is used by these tests.
 
-Live checks: Mapbox/Open-Meteo trip returned three fully covered Chicago–Denver routes in 17.47 seconds. After response simplification, the full Chicago–Denver corridor returned 65 points and 49 frames. Curl measured trip JSON at 72,462 bytes before gzip and 19,700 bytes transferred with gzip; corridor JSON measured 26,373 / 2,419 bytes. Two concurrent live trips returned 504 at 25.043 seconds, within the request budget plus response overhead; controlled-provider tests cover concurrent success. The original Chicago–Denver geometry has 10,392 coordinates; response simplification now allows it to fit the corridor input cap without changing engine calculations. No frontend or deployment work is included.
+Live checks: Mapbox/Open-Meteo trip returned three fully covered Chicago–Denver routes in 17.47 seconds. After response simplification, the full Chicago–Denver corridor returned 65 points and 49 frames. Curl measured trip JSON at 72,462 bytes before gzip and 19,700 bytes transferred with gzip; corridor JSON measured 26,373 / 2,419 bytes. The earlier concurrent 504s were diagnosed and fixed as described below. The original Chicago–Denver geometry has 10,392 coordinates; response simplification now allows it to fit the corridor input cap without changing engine calculations. No frontend or deployment work is included.
+
+
+### Concurrent trip diagnosis
+
+Measured on 2026-12-21 with Chicago–Denver, 40,000 lb, 25-mile checkpoints, departure one hour ahead, and one Gunicorn worker with four threads. Cold runs start a fresh process; warm runs reuse its weather cache. Durations include the HTTP response and serialization. Live provider timings vary.
+
+| Run | Before fixes (seconds) | After fixes (seconds) |
+|---|---|---|
+| Single, cold | 14.733 | 1.485 |
+| Single, warm 1 | 13.350 | 0.631 |
+| Single, warm 2 | 13.420 | 0.687 |
+| Two concurrent, warm | 25.071 / 25.070, both 504 | 1.177 / 1.483, both 200 after route optimization |
+| Two concurrent, cold | Not measured before route optimization | 2.668 / 2.751, both 200 |
+| Four concurrent, cold | After route optimization alone: two 502s, one partial 200, one complete 200 | 4.313 / 4.074 / 4.082 / 4.336, all complete 200 |
+
+The original failing pair spent 24.922 seconds each in routing, including 16.530 / 16.368 seconds in optional probes. Each routing call consumed approximately 12.5 thread CPU seconds. Geocoding took 0.085 / 0.091 seconds; cached weather took 0.006 / 0.001 seconds. Risk/ranking encountered the exhausted deadline immediately. Probe timings are included in routing, not additive.
+
+The primary cause was exhaustive Python route-overlap distance calculations contending for CPU in one worker. A latitude sweep now filters irrelevant segments, longitude bounds prune remaining candidates, and distance checking stops at the first proximity match. The original distance metric, overlap threshold, samples, weights, and route acceptance policy are unchanged. The reverse overlap calculation is skipped when the first direction already proves distinctness.
+
+A fresh-cache four-request test then exposed duplicate in-flight weather fetches and Open-Meteo 429s: four callers each requested the same 129 locations in four batches. Per-key in-flight sharing now reduces that to four total batches (40 / 40 / 40 / 9 locations); the other three callers share all 129 results. The final cold two/four runs returned three routes with no warnings for every request.
+
+Provider checks: no Mapbox 429s were observed, and there is no retry loop. Weather was already batched. The cache lock was not held during network I/O, and the HTTP clients are per batch operation rather than shared across request threads; no shared connection-pool bottleneck was found. Only the demonstrated CPU and duplicate-fetch causes were changed.
+
+Set `ROUTE_WEATHER_LOG_LEVEL=DEBUG` to emit correlated stage timings for geocode, routing, route probes, route comparisons, weather fetch, and risk/ranking, with wall time, thread CPU time, and outcome. Provider events record host, status, elapsed time, and location count; cache events record hits, owned misses, and shared misses. Logs omit URL paths, coordinates, query parameters, and credentials. The default level is WARNING.
+
+Regression coverage compares optimized overlap to the original exhaustive calculation, including proximity boundaries, dateline and polar cases; verifies over 100-fold fewer precise-distance calls on dense routes; and checks four-way weather sharing, partial/total failures, key cleanup, deadline isolation, unlocked network I/O, and sanitized diagnostic logs. Existing Gunicorn tests continue to exercise successful concurrent requests and the 25-second deadline.

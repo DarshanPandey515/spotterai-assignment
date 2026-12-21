@@ -40,3 +40,16 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "backend.api.errors.exception_handler",
 }
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"timing_console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "route_weather.timing": {
+            "handlers": ["timing_console"],
+            "level": os.getenv("ROUTE_WEATHER_LOG_LEVEL", "WARNING"),
+            "propagate": False,
+        }
+    },
+}

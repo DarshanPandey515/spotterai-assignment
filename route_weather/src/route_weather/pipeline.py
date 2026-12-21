@@ -15,6 +15,7 @@ from route_weather import recommendation, risk, config
 from route_weather.budget import within_budget, check_budget
 from route_weather.errors import InvalidInput, ProviderFailure
 from route_weather.providers import geocoding, routing, weather
+from route_weather.timing import stage
 
 MILES_TO_METERS = 1609.344
 
@@ -44,6 +45,7 @@ def _prepare_checkpoints(
     ]
 
 
+@stage("trip")
 @within_budget
 def assess_trip(
     origin_query: str,
@@ -90,9 +92,11 @@ def assess_trip(
             {"departure_at": ["Choose a departure within the forecast horizon."]},
         )
 
-    origin = geocoding.geocode(origin_query)
-    destination = geocoding.geocode(destination_query)
-    routing_result = routing.get_routes(origin, destination, count=3)
+    with stage("geocode"):
+        origin = geocoding.geocode(origin_query)
+        destination = geocoding.geocode(destination_query)
+    with stage("routing"):
+        routing_result = routing.get_routes(origin, destination, count=3)
     routes = routing_result.routes
     result_warnings = list(routing_result.warnings)
 
@@ -103,10 +107,11 @@ def assess_trip(
         _prepare_checkpoints(route, departure, interval_miles) for route in routes
     ]
     checkpoints = [checkpoint for group in groups for checkpoint in group]
-    forecast_result = weather.get_forecasts(
-        [checkpoint.point for checkpoint in checkpoints],
-        max(checkpoint.eta for checkpoint in checkpoints),
-    )
+    with stage("weather_fetch"):
+        forecast_result = weather.get_forecasts(
+            [checkpoint.point for checkpoint in checkpoints],
+            max(checkpoint.eta for checkpoint in checkpoints),
+        )
     forecasts = forecast_result.forecasts
     result_warnings.extend(forecast_result.warnings)
     if len(routes) < 3:
@@ -116,32 +121,33 @@ def assess_trip(
                 f"{len(routes)} distinct routes found; no additional suitable route found.",
             )
         )
-    for checkpoint in checkpoints:
-        check_budget()
-        observed = weather.weather_at(forecasts[checkpoint.point], checkpoint.eta)
-        if observed is not None:
-            checkpoint.wind_mph = observed.wind_mph
-            checkpoint.rain_in_hr = observed.rain_in_hr
-            checkpoint.snow_in_hr = observed.snow_in_hr
-            checkpoint.risk = risk.assess_checkpoint(
-                observed.wind_mph, observed.rain_in_hr, observed.snow_in_hr, load_lb
+    with stage("risk_ranking"):
+        for checkpoint in checkpoints:
+            check_budget()
+            observed = weather.weather_at(forecasts[checkpoint.point], checkpoint.eta)
+            if observed is not None:
+                checkpoint.wind_mph = observed.wind_mph
+                checkpoint.rain_in_hr = observed.rain_in_hr
+                checkpoint.snow_in_hr = observed.snow_in_hr
+                checkpoint.risk = risk.assess_checkpoint(
+                    observed.wind_mph, observed.rain_in_hr, observed.snow_in_hr, load_lb
+                )
+        if any(
+            warning.code == "partial_weather_failure" for warning in result_warnings
+        ) and not any(checkpoint.risk is not None for checkpoint in checkpoints):
+            raise ProviderFailure(
+                "weather_failed",
+                "Weather requests failed and no usable checkpoint weather remains.",
             )
-    if any(
-        warning.code == "partial_weather_failure" for warning in result_warnings
-    ) and not any(checkpoint.risk is not None for checkpoint in checkpoints):
-        raise ProviderFailure(
-            "weather_failed",
-            "Weather requests failed and no usable checkpoint weather remains.",
-        )
-    assessments = [
-        recommendation.assess_route(route, group)
-        for route, group in zip(routes, groups)
-    ]
-    if any(checkpoint.risk is None for checkpoint in checkpoints):
-        result_warnings.append(
-            ResultWarning(
-                "weather_unavailable",
-                "Weather is unavailable at some checkpoint arrival times.",
+        assessments = [
+            recommendation.assess_route(route, group)
+            for route, group in zip(routes, groups)
+        ]
+        if any(checkpoint.risk is None for checkpoint in checkpoints):
+            result_warnings.append(
+                ResultWarning(
+                    "weather_unavailable",
+                    "Weather is unavailable at some checkpoint arrival times.",
+                )
             )
-        )
-    return TripResult(recommendation.recommend(assessments), result_warnings)
+        return TripResult(recommendation.recommend(assessments), result_warnings)

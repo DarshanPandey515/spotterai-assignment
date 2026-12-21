@@ -1,17 +1,23 @@
 import asyncio
+import time
+from urllib.parse import urlsplit
 
 import httpx
 
 from route_weather import config
+from route_weather.timing import event
 from route_weather.budget import remaining_seconds, check_budget
 from route_weather.errors import ProviderFailure, RequestTimeout
 
 
 async def _fetch(client, url, params):
     allowance = min(config.PROVIDER_TIMEOUT_SECONDS, remaining_seconds())
+    started = time.monotonic()
+    status = None
     try:
         async with asyncio.timeout(allowance):
             response = await client.get(url, params=params, timeout=allowance)
+            status = response.status_code
             response.raise_for_status()
             result = response.json()
             check_budget()
@@ -24,6 +30,17 @@ async def _fetch(client, url, params):
         raise ProviderFailure(
             "provider_failed", "An upstream provider returned an invalid response."
         ) from None
+
+    finally:
+        event(
+            "provider_http",
+            host=urlsplit(url).hostname,
+            status=status,
+            seconds=round(time.monotonic() - started, 4),
+            locations=len(str(params.get("latitude", "")).split(","))
+            if "latitude" in params
+            else None,
+        )
 
 
 async def _fetch_many(url, parameters):
