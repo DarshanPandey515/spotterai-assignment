@@ -7,7 +7,7 @@ import { validateTrip } from './validation'
 import { MorphStatusButton } from '../../components/evil-buttons/morph-status-button'
 
 const inputClass =
-  'w-full rounded-lg border border-ink/15 bg-paper px-3 py-2.5 text-sm transition-colors hover:border-ink/40 disabled:opacity-50'
+  'w-full rounded-lg border border-ink/15 bg-paper h-9 px-2.5 py-1.5 text-sm transition-colors hover:border-ink/40 disabled:opacity-50'
 
 export function TripForm({
   capabilities,
@@ -95,17 +95,27 @@ export function TripForm({
       key: 'load',
       label: 'Load (lb)',
       type: 'number',
-      placeholder: 'Enter load weight',
+      placeholder: 'Weight',
     },
   ] as const
 
   return (
-    <form ref={form} onSubmit={submit} noValidate className="space-y-4">
+    <form
+      ref={form}
+      onSubmit={submit}
+      noValidate
+      className="grid grid-cols-2 gap-x-3 gap-y-3"
+    >
       {controls.map((control) => (
-        <div key={control.name}>
+        <div
+          key={control.name}
+          className={
+            control.name === 'load_lb' ? 'min-w-0' : 'col-span-2 min-w-0'
+          }
+        >
           <label
             htmlFor={control.name}
-            className="mb-1.5 block text-xs font-medium text-ink/70"
+            className="mb-1 block text-xs font-medium text-ink/70"
           >
             {control.label}
           </label>
@@ -146,16 +156,16 @@ export function TripForm({
             </p>
           )}
           {control.name === 'departure_at' && (
-            <p id="departure-zone" className="mt-1 text-xs text-ink/55">
+            <p id="departure-zone" className="mt-1 text-[10px] text-ink/50">
               {timezone}
             </p>
           )}
         </div>
       ))}
-      <div>
+      <div className="min-w-0">
         <label
           htmlFor="interval_miles"
-          className="mb-1.5 block text-xs font-medium text-ink/70"
+          className="mb-1 block text-xs font-medium text-ink/70"
         >
           Weather sampling
         </label>
@@ -174,7 +184,7 @@ export function TripForm({
           {(capabilities?.sampling_intervals_miles ?? [10, 25, 50]).map(
             (interval) => (
               <option key={interval} value={interval}>
-                Every {interval} miles
+                {interval} miles
               </option>
             ),
           )}
@@ -186,6 +196,7 @@ export function TripForm({
         )}
       </div>
       <MorphStatusButton
+        className="col-span-2 justify-self-start"
         type="submit"
         disabled={blocked}
         status={
