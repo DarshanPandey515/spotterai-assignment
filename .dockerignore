@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!.python-version
+!backend/
+!backend/pyproject.toml
+!backend/gunicorn.conf.py
+!backend/src/
+!backend/src/**
+!route_weather/
+!route_weather/pyproject.toml
+!route_weather/src/
+!route_weather/src/**
+**/__pycache__/
+**/*.pyc
