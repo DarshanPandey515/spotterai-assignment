@@ -2,7 +2,7 @@
 
 **Weather-aware truck route comparison.** Compare routes, inspect checkpoint weather, and explore a 48-hour forecast on the map.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Tests](#tests)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [API](#api) · [Configuration](#configuration) · [Tests](#tests)
 
 ![Chicago-to-Denver route comparison with checkpoint weather and forecast slider](docs/preview.png)
 
@@ -16,7 +16,7 @@
 
 ## Quick start
 
-**Requires:** Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js 22.12+ or a supported newer release, and a Mapbox token.
+**Requires:** Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js 22.12+, and a Mapbox token.
 
 ### 1. Install and configure
 
@@ -46,6 +46,8 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+`frontend/.env.local` is optional: the API proxy and CARTO basemap work with the defaults. Copy `frontend/.env.example` only when overriding them.
 
 Open **[localhost:5173](http://localhost:5173)**. No database setup or migrations needed.
 
@@ -114,6 +116,42 @@ flowchart LR
 | Corridor failure | Routes stay visible; corridor can be retried separately |
 
 Caches are not shared across server processes. Returning to a loaded route within the same trip reuses its corridor forecast.
+
+</details>
+
+## API
+
+Local backend: `http://127.0.0.1:8000`. POST requests use `Content-Type: application/json`.
+
+| Method | Endpoint | Returns |
+|---|---|---|
+| GET | `/health/` | `{"status": "ok"}` |
+| GET | `/api/capabilities/` | Risk legend, units, sampling options, forecast horizons, and input limits |
+| POST | `/api/trips/` | Ranked routes, geometry, weather checkpoints, coverage, `recommended_route_id`, and warnings |
+| POST | `/api/corridor/` | Sample points, forecast boundaries, 49 hourly risk frames, and warnings |
+
+<details>
+<summary><strong>Request bodies and response conventions</strong></summary>
+
+**Trip:** supply a timezone-aware departure within the forecast window.
+
+```json
+{
+  "origin": "Chicago, IL",
+  "destination": "Denver, CO",
+  "departure_at": "<future ISO 8601 timestamp with Z or UTC offset>",
+  "load_lb": 40000,
+  "interval_miles": 25
+}
+```
+
+**Corridor:** send the selected route's `geometry` from the trip response, plus `load_lb`. Optional `spacing_km` defaults to 50 (range 25–100); `offset_km` defaults to 25 (range 0–50).
+
+- Coordinates use `[longitude, latitude]`; response timestamps use UTC.
+- Each frame contains `hour`, `timestamp`, and a `risks` array matching the order of `points`.
+- Missing weather uses `null`; `recommended_route_id` is `null` when no route qualifies.
+- Usable partial results return 200 with `warnings: [{"code": "...", "message": "..."}]`.
+- Errors use `{"error": {"code": "...", "message": "...", "fields": {}}}`: 400 for invalid input, 502 for provider failure, 504 for an exhausted request budget.
 
 </details>
 
