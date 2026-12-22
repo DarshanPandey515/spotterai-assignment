@@ -2,11 +2,11 @@ import type { ExpressionSpecification } from 'maplibre-gl'
 import type { Risk } from '../api/types'
 
 export const riskColors: Record<Risk, string> = {
-  low: '#d4d4d4',
-  moderate: '#a3a3a3',
-  high: '#737373',
-  severe: '#404040',
-  no_travel: '#0a0a0a',
+  low: '#16a34a',
+  moderate: '#eab308',
+  high: '#f97316',
+  severe: '#dc2626',
+  no_travel: '#881337',
 }
 export const riskColor: ExpressionSpecification = [
   'match',
