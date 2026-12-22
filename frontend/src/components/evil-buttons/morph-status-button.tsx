@@ -85,7 +85,7 @@ export const MorphStatusButton = React.forwardRef<
   (
     {
       children,
-      label = 'Compare routes',
+      label = 'Save changes',
       loadingLabel = 'Working…',
       successLabel = 'Done',
       errorLabel = 'Try again',
@@ -173,12 +173,15 @@ export const MorphStatusButton = React.forwardRef<
         aria-busy={status === 'loading'}
         data-state={status}
         className={cn(
-          'relative inline-flex h-11 w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-ink px-4 text-sm font-medium text-paper outline-none select-none',
-          'transition-[scale,opacity] duration-200 hover:opacity-85 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100',
-          'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-45',
+          'relative inline-flex h-9 cursor-pointer items-center justify-center overflow-hidden rounded-[10px] px-4 text-sm font-medium text-neutral-50 outline-none select-none dark:text-neutral-900',
+          'bg-linear-to-b from-[#353535] to-[#272727] shadow-[0_0_0_1px_rgb(0_0_0/0.9)] dark:from-white dark:to-neutral-200 dark:shadow-[0_0_0_1px_rgb(255_255_255/0.9)]',
+          'transition-[scale,filter,box-shadow,color] duration-300 ease-[cubic-bezier(0.34,1.35,0.64,1)] hover:brightness-110 dark:hover:brightness-95',
+          'active:scale-[0.97] active:brightness-95 active:duration-100 active:ease-out motion-reduce:active:scale-100 dark:active:brightness-90',
+          'focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:cursor-not-allowed disabled:opacity-50',
           status === 'loading' &&
-            'cursor-wait text-paper/75 hover:opacity-100 active:scale-100',
-          status === 'error' && 'ring-1 ring-inset ring-paper/40',
+            'cursor-not-allowed text-neutral-50/70 hover:brightness-100 active:scale-100 active:brightness-100 disabled:opacity-100 dark:text-neutral-900/70 dark:hover:brightness-100 dark:active:brightness-100',
+          status === 'error' &&
+            'text-red-300 shadow-[0_0_0_1px_rgb(0_0_0/0.9),inset_0_0_0_1px_rgb(248_113_113/0.35)] dark:text-red-600 dark:shadow-[0_0_0_1px_rgb(255_255_255/0.9),inset_0_0_0_1px_rgb(220_38_38/0.4)]',
           className,
         )}
         {...props}
