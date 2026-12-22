@@ -54,6 +54,52 @@ class RecommendOrderTests(unittest.TestCase):
         self.assertEqual(assessment.uncovered_miles, 0)
         self.assertFalse(recommend([assessment])[0].is_recommended)
 
+    def test_no_travel_origin_prevents_recommendation(self):
+        assessment = assess_route(
+            _route(1000, 3600),
+            [_checkpoint(0, RiskLevel.NO_TRAVEL), _checkpoint(1000, RiskLevel.LOW)],
+        )
+        self.assertEqual(assessment.severe_miles, 0)
+        self.assertEqual(assessment.uncovered_miles, 0)
+        self.assertFalse(assessment.is_eligible)
+        self.assertFalse(recommend([assessment])[0].is_recommended)
+
+    def test_severe_route_remains_eligible_ahead_of_no_travel(self):
+        blocked = assess_route(
+            _route(1000, 1800),
+            [_checkpoint(0, RiskLevel.NO_TRAVEL), _checkpoint(1000, RiskLevel.LOW)],
+        )
+        severe = assess_route(
+            _route(1000, 3600), [_checkpoint(1000, RiskLevel.SEVERE)]
+        )
+        ordered = recommend([blocked, severe])
+        self.assertIs(ordered[0], severe)
+        self.assertTrue(severe.is_eligible)
+        self.assertTrue(severe.is_recommended)
+        self.assertFalse(blocked.is_recommended)
+
+    def test_no_travel_and_missing_weather_have_no_recommendation(self):
+        blocked = assess_route(
+            _route(1000, 3600), [_checkpoint(1000, RiskLevel.NO_TRAVEL)]
+        )
+        missing = assess_route(_route(1000, 3600), [_checkpoint(1000, None)])
+        ordered = recommend([blocked, missing])
+        self.assertTrue(all(not item.is_eligible for item in ordered))
+        self.assertTrue(all(not item.is_recommended for item in ordered))
+        self.assertAlmostEqual(blocked.severe_miles, 1000 / 1609.344)
+
+    def test_all_no_travel_routes_have_no_recommendation(self):
+        assessments = [
+            assess_route(
+                _route(1000, seconds), [_checkpoint(1000, RiskLevel.NO_TRAVEL)]
+            )
+            for seconds in (1800, 3600)
+        ]
+        assessments[0].is_recommended = True
+        self.assertTrue(
+            all(not item.is_recommended for item in recommend(assessments))
+        )
+
     def test_all_unknown_has_no_average(self):
         assessment = assess_route(_route(1000, 3600), [_checkpoint(1000, None)])
         self.assertIsNone(assessment.avg_risk)

@@ -73,7 +73,7 @@ flowchart LR
 
 **Recommendation order:** fewest Severe miles → fewest High miles → lowest distance-weighted risk → shortest duration.
 
-**Missing weather disqualifies a recommendation**, including missing weather at the origin. Partial results remain visible with coverage and warnings.
+**Missing weather or any No Travel checkpoint disqualifies a recommendation**, including at the origin. Partial results remain visible with coverage and warnings.
 
 <details>
 <summary><strong>Risk thresholds and ranking details</strong></summary>
@@ -93,7 +93,7 @@ flowchart LR
 - Average risk is weighted by covered distance. Missing segments add uncovered miles, not a risk score.
 - Eligible routes rank first. The first eligible route is recommended; none eligible means no recommendation.
 
-**Current limitation:** No Travel is not a separate eligibility exclusion. A fully covered route with No Travel checkpoints can still rank first; the label is a warning, not clearance to drive.
+Routes with No Travel checkpoints remain visible but are ineligible for recommendation. Severe routes remain eligible when every checkpoint has weather. If all routes are ineligible, no route is recommended.
 
 </details>
 

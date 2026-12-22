@@ -69,7 +69,8 @@ class RouteAssessment:
     @property
     def is_eligible(self) -> bool:
         return bool(self.checkpoints) and all(
-            checkpoint.risk is not None for checkpoint in self.checkpoints
+            checkpoint.risk not in (None, RiskLevel.NO_TRAVEL)
+            for checkpoint in self.checkpoints
         )
 
 

@@ -187,3 +187,29 @@ def test_partial_provider_failure_returns_coverage(geocode, routing, weather):
     assert any(
         warning["code"] == "partial_weather_failure" for warning in data["warnings"]
     )
+
+
+@pytest.mark.parametrize(
+    "risk,eligible", [(RiskLevel.NO_TRAVEL, False), (RiskLevel.SEVERE, True)]
+)
+@patch("backend.api.views.assess_trip")
+def test_risk_eligibility_in_trip_response(engine, risk, eligible):
+    result = trip_result()
+    result.routes[0].checkpoints[0].risk = risk
+    result.routes = recommend(
+        [assess_route(route.route, route.checkpoints) for route in result.routes]
+    )
+    engine.return_value = result
+    response = Client().post(
+        "/api/trips/",
+        request_data(),
+        content_type="application/json",
+        HTTP_HOST="localhost",
+    )
+    assert response.status_code == 200
+    data = response.json()
+    route = data["routes"][0]
+    assert route["checkpoints"][0]["risk"] == risk.name.lower()
+    assert route["is_eligible"] is eligible
+    assert route["is_recommended"] is eligible
+    assert data["recommended_route_id"] == (1 if eligible else None)
