@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Capabilities, TripRequest } from '../../api/types'
 import type { ApiError } from '../../api/client'
-import { localDateTime } from '../../lib/dates'
+import { forecastLastSlot, localDateTime } from '../../lib/dates'
+import { DepartureField } from './DepartureField'
 import { validateTrip } from './validation'
 import { MorphStatusButton } from '../../components/evil-buttons/morph-status-button'
 
 const inputClass =
-  'h-9 w-full rounded-lg border-0 bg-ink/[0.025] px-2.5 py-1.5 text-sm shadow-none outline-none transition-colors hover:bg-ink/5 focus-visible:bg-ink/10 focus-visible:outline-none disabled:opacity-50'
+  'h-9 w-full rounded-lg border border-ink/15 bg-paper px-2.5 py-1.5 text-sm shadow-none outline-none transition-colors hover:border-transparent focus:border-transparent active:border-transparent hover:bg-ink/[0.025] focus-visible:bg-ink/5 focus-visible:outline-none disabled:opacity-50'
 
 export function TripForm({
   capabilities,
@@ -27,6 +28,7 @@ export function TripForm({
   const [acknowledgedResult, setAcknowledgedResult] = useState<
     number | undefined
   >(undefined)
+  const [calendarNow] = useState(() => Date.now())
   const form = useRef<HTMLFormElement>(null)
   const [values, setValues] = useState(() => ({
     origin: '',
@@ -119,32 +121,55 @@ export function TripForm({
           >
             {control.label}
           </label>
-          <input
-            id={control.name}
-            name={control.name}
-            type={control.type}
-            placeholder={control.placeholder}
-            min={control.type === 'number' ? 0 : undefined}
-            max={
-              control.type === 'number'
-                ? capabilities?.limits.max_load_lb
-                : undefined
-            }
-            step={control.type === 'number' ? 'any' : undefined}
-            value={values[control.key]}
-            onChange={(event) =>
-              setValues({ ...values, [control.key]: event.target.value })
-            }
-            aria-invalid={Boolean(fields[control.name])}
-            aria-describedby={
-              fields[control.name]
-                ? `${control.name}-error`
-                : control.name === 'departure_at'
-                  ? 'departure-zone'
+          {control.name === 'departure_at' ? (
+            <DepartureField
+              value={values.departure}
+              onChange={(departure) => setValues({ ...values, departure })}
+              className={inputClass}
+              invalid={Boolean(fields.departure_at)}
+              describedBy={
+                fields.departure_at
+                  ? 'departure_at-error departure-zone'
+                  : 'departure-zone'
+              }
+              minDate={
+                capabilities
+                  ? new Date(
+                      calendarNow -
+                        capabilities.limits.departure_grace_seconds * 1000,
+                    )
                   : undefined
-            }
-            className={inputClass}
-          />
+              }
+              maxDate={
+                capabilities
+                  ? forecastLastSlot(capabilities.trip_forecast_days)
+                  : undefined
+              }
+            />
+          ) : (
+            <input
+              id={control.name}
+              name={control.name}
+              type={control.type}
+              placeholder={control.placeholder}
+              min={control.type === 'number' ? 0 : undefined}
+              max={
+                control.type === 'number'
+                  ? capabilities?.limits.max_load_lb
+                  : undefined
+              }
+              step={control.type === 'number' ? 'any' : undefined}
+              value={values[control.key]}
+              onChange={(event) =>
+                setValues({ ...values, [control.key]: event.target.value })
+              }
+              aria-invalid={Boolean(fields[control.name])}
+              aria-describedby={
+                fields[control.name] ? `${control.name}-error` : undefined
+              }
+              className={inputClass}
+            />
+          )}
           {fields[control.name] && (
             <p
               id={`${control.name}-error`}
