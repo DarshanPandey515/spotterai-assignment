@@ -2,11 +2,9 @@
 
 **Weather-aware truck route comparison.** Compare routes, inspect checkpoint weather, and explore a 48-hour forecast on the map.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Tests](#tests) · [Project status](.docs.md)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Tests](#tests)
 
 ![Chicago-to-Denver route comparison with checkpoint weather and forecast slider](docs/preview.png)
-
-*Local app with live routing and weather. Hosted demo and walkthrough pending.*
 
 ## What you can do
 
@@ -181,8 +179,6 @@ Covers validation, departure selection, warm-up, stale responses, corridor retri
 Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use an installed Chromium instead of downloading one.
 
 </details>
-
-**Live smoke check:** Chicago → Denver returned 3 routes and 49 frames. Switching routes loaded the selected corridor; slider movement sent no additional requests.
 
 ## Limits
 
