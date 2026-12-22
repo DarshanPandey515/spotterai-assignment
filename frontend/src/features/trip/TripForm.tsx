@@ -4,6 +4,7 @@ import type { Capabilities, TripRequest } from '../../api/types'
 import type { ApiError } from '../../api/client'
 import { localDateTime } from '../../lib/dates'
 import { validateTrip } from './validation'
+import { MorphStatusButton } from '../../components/evil-buttons/morph-status-button'
 
 const inputClass =
   'w-full rounded-lg border border-ink/15 bg-paper px-3 py-2.5 text-sm transition-colors hover:border-ink/40 disabled:opacity-50'
@@ -13,14 +14,19 @@ export function TripForm({
   blocked,
   pending,
   error,
+  resultGeneration,
   onSubmit,
 }: {
   capabilities: Capabilities | null
   blocked: boolean
   pending: boolean
   error: ApiError | null
+  resultGeneration?: number
   onSubmit: (input: TripRequest) => void
 }) {
+  const [acknowledgedResult, setAcknowledgedResult] = useState<
+    number | undefined
+  >(undefined)
   const form = useRef<HTMLFormElement>(null)
   const [values, setValues] = useState(() => ({
     origin: '',
@@ -38,6 +44,15 @@ export function TripForm({
     if (error && Object.keys(error.fields).length)
       form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }, [error])
+
+  useEffect(() => {
+    if (resultGeneration === undefined) return
+    const timeout = window.setTimeout(
+      () => setAcknowledgedResult(resultGeneration),
+      1800,
+    )
+    return () => window.clearTimeout(timeout)
+  }, [resultGeneration])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -170,13 +185,24 @@ export function TripForm({
           </p>
         )}
       </div>
-      <button
+      <MorphStatusButton
         type="submit"
-        disabled={blocked || pending}
-        className="w-full rounded-lg bg-ink px-4 py-3 text-sm font-medium text-paper transition-opacity hover:opacity-80"
+        disabled={blocked}
+        status={
+          pending
+            ? 'loading'
+            : error
+              ? 'error'
+              : resultGeneration !== acknowledgedResult
+                ? 'success'
+                : 'idle'
+        }
+        loadingLabel="Comparing routes…"
+        successLabel="Routes ready"
+        errorLabel="Compare again"
       >
-        {pending ? 'Comparing routes…' : 'Compare routes'}
-      </button>
+        Compare routes
+      </MorphStatusButton>
     </form>
   )
 }

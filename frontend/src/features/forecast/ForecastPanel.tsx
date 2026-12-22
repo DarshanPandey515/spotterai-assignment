@@ -67,7 +67,7 @@ export function ForecastPanel({
   return (
     <section
       aria-labelledby="forecast-heading"
-      className="rounded-xl border border-ink/10 bg-paper p-4 sm:p-5"
+      className="shrink-0 border-t border-ink/10 bg-paper px-4 py-3"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -86,7 +86,7 @@ export function ForecastPanel({
             : 'Current forecast hour through +48h'}
         </output>
       </div>
-      <div className="mt-5 flex items-center gap-3">
+      <div className="mt-3 flex items-center gap-3">
         <label
           htmlFor="forecast-hour"
           className="shrink-0 text-xs tabular-nums"
@@ -149,7 +149,7 @@ export function ForecastPanel({
       )}
       <ul
         aria-label="Risk legend"
-        className="mt-5 flex flex-wrap gap-x-4 gap-y-2 text-[11px] text-ink/65"
+        className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-[11px] text-ink/65"
       >
         {legend.map(({ code, label }) => (
           <li key={code} className="flex items-center gap-1.5">
@@ -169,7 +169,7 @@ export function ForecastPanel({
           Unavailable
         </li>
       </ul>
-      <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-ink/10 pt-3 text-[11px] leading-relaxed text-ink/55">
+      <div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-ink/10 pt-2 text-[11px] leading-relaxed text-ink/55">
         <p>Corridor time is independent of checkpoint ETAs.</p>
         <a
           href="https://open-meteo.com/"

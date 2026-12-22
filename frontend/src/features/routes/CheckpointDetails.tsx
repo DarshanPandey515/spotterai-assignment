@@ -37,7 +37,7 @@ export function Checkpoints({
 }) {
   return (
     <details
-      className="rounded-xl border border-ink/10 bg-paper p-4"
+      className="shrink-0 rounded-xl border border-ink/10 bg-paper px-4 py-3"
       open={selected !== null}
     >
       <summary className="text-sm font-medium">

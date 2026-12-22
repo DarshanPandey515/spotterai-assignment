@@ -167,7 +167,7 @@ test('keyboard slider uses cached frames and retains the map on a narrow screen'
 test('clicking an alternative line selects it and reuses corridor on return', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.setViewportSize({ width: 1536, height: 746 })
   const lookups: unknown[] = []
   await page.route('**/api/corridor/', (route) => {
     lookups.push(route.request().postDataJSON().geometry.coordinates)
@@ -201,4 +201,17 @@ test('clicking an alternative line selects it and reuses corridor on return', as
   await page.getByRole('button', { name: /^Route 1\b/ }).click()
   await expect(slider).toBeEnabled()
   expect(lookups).toHaveLength(2)
+  await expect(
+    page.getByText('Weather-aware routing', { exact: true }),
+  ).toHaveCount(0)
+  expect(
+    await slider.evaluate(
+      (element) => element.getBoundingClientRect().bottom <= window.innerHeight,
+    ),
+  ).toBe(true)
+  await page.locator('aside').evaluate((element) => element.scrollTo(0, 0))
+  await test.info().attach('desktop-layout', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  })
 })

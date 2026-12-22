@@ -156,14 +156,14 @@ export default function RouteMap({ ref, ...props }: Props) {
 
   return (
     <div
-      className="relative h-[440px] overflow-hidden rounded-xl border border-ink/10 bg-ink/[0.025] sm:h-[560px] lg:h-[min(68vh,740px)]"
+      className="relative h-[420px] min-h-[280px] flex-1 overflow-hidden bg-ink/[0.025] sm:h-[480px] lg:h-auto"
       role="region"
       aria-label="Route map"
     >
       <div className="absolute inset-0">
         <div ref={container} className="h-full w-full" />
       </div>
-      <div className="pointer-events-none absolute top-4 left-4 rounded-lg border border-ink/10 bg-paper/95 px-3 py-2 text-xs text-ink/70">
+      <div className="pointer-events-none absolute top-3 left-3 rounded-md border border-ink/10 bg-paper/95 px-2.5 py-1.5 text-[11px] text-ink/60">
         {props.routes.length
           ? `${props.routes.length} routes · select a line to inspect`
           : 'Compare a trip to show routes'}
