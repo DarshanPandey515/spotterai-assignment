@@ -2,7 +2,7 @@
 
 **Weather-aware truck route comparison.** Compare routes, inspect checkpoint weather, and explore a 48-hour forecast on the map.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [API](#api) · [Configuration](#configuration) · [Tests](#tests)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [API](#api) · [Deployment](#deployment) · [Configuration](#configuration) · [Tests](#tests)
 
 ![Chicago-to-Denver route comparison with checkpoint weather and forecast slider](docs/preview.png)
 
@@ -180,6 +180,10 @@ Local backend: `http://127.0.0.1:8000`. POST requests use `Content-Type: applica
 All defaults: [backend `.env.example`](.env.example) · [frontend `.env.example`](frontend/.env.example).
 
 Provider credentials belong on the backend. `VITE_` values are public in the browser.
+
+## Deployment
+
+**Frontend: Vercel** (`frontend/`) · **Backend: Railway** (repository root, Dockerfile). Set Vercel’s `VITE_API_BASE_URL` to the Railway origin and Railway’s `CORS_ALLOWED_ORIGINS` to the exact Vercel origin.
 
 ## Tests
 
