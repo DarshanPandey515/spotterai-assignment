@@ -7,7 +7,7 @@ import { validateTrip } from './validation'
 import { MorphStatusButton } from '../../components/evil-buttons/morph-status-button'
 
 const inputClass =
-  'w-full rounded-lg border border-ink/15 bg-paper h-9 px-2.5 py-1.5 text-sm transition-colors hover:border-ink/40 disabled:opacity-50'
+  'h-9 w-full rounded-lg border-0 bg-ink/[0.025] px-2.5 py-1.5 text-sm shadow-none outline-none transition-colors hover:bg-ink/5 focus-visible:bg-ink/10 focus-visible:outline-none disabled:opacity-50'
 
 export function TripForm({
   capabilities,
